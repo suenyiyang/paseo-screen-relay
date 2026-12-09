@@ -1,0 +1,167 @@
+import { spawn } from "node:child_process";
+import { createServer } from "node:net";
+import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, dirname } from "node:path";
+import { randomUUID, randomBytes } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
+import { host, assets } from "./host.ts";
+const peers = new Map<string, WebSocket>();
+let count = 0;
+export function acknowledge(lease: string, packet: number[]) {
+  const ws = peers.get(lease),
+    a = Uint8Array.from(packet),
+    v = new DataView(a.buffer);
+  if (
+    !ws ||
+    ws.readyState !== 1 ||
+    ![20, 24].includes(a.length) ||
+    v.getUint32(0) !== 0x4e534c31 ||
+    a[4] !== 1 ||
+    a[5] !== 2 ||
+    v.getUint16(6) !== 0 ||
+    v.getUint32(16) !== a.length - 20
+  )
+    return false;
+  ws.send(a);
+  return true;
+}
+async function port() {
+  const s = createServer();
+  return new Promise<number>((resolve, reject) => {
+    s.once("error", reject);
+    s.listen(0, "127.0.0.1", () => {
+      const a = s.address();
+      s.close((e) => (e ? reject(e) : resolve((a as { port: number }).port)));
+    });
+  });
+}
+export async function watch(
+  id: string,
+  signal: AbortSignal,
+  push: (v: Uint8Array | { lease: string }) => Promise<void>,
+) {
+  const { engine, sources } = await host();
+  const s = sources.find((s) => s.id === id);
+  if (!s) throw Error("Display not shared");
+  if (signal.aborted) return;
+  if (count >= 4) throw Error("Too many active viewers");
+  count++;
+  const lease = randomUUID();
+  let dir = "",
+    child: ReturnType<typeof spawn> | undefined,
+    ws: WebSocket | undefined;
+  let ended = false,
+    reason = "";
+  const stop = () => {
+    ended = true;
+    peers.delete(lease);
+    if (ws && ws.readyState < 2) ws.close();
+    child?.stdin?.end();
+  };
+  signal.addEventListener("abort", stop, { once: true });
+  try {
+    dir = await mkdtemp(join(tmpdir(), "paseo-screen-relay-"));
+    const token = randomBytes(32).toString("hex"),
+      file = join(dir, "token");
+    await writeFile(file, token, { mode: 0o600 });
+    const p = await port(),
+      url = "127.0.0.1:" + p;
+    if (ended) return;
+    child = spawn(
+      process.execPath,
+      [
+        join(assets, "engine-guardian.cjs"),
+        engine,
+        "--backend",
+        s.backend,
+        ...s.extra,
+        "--bind",
+        "127.0.0.1",
+        "--port",
+        String(p),
+        "--viewer-dir",
+        assets,
+        "--fps",
+        "20",
+        "--mic",
+        "off",
+        "--audio-output",
+        "off",
+        "--token-file",
+        file,
+      ],
+      {
+        env: s.env,
+        cwd: dirname(engine),
+        stdio: ["pipe", "ignore", "pipe"],
+        windowsHide: true,
+      },
+    );
+    child.stderr?.on("data", (b) => {
+      reason = (reason + String(b)).slice(-360);
+    });
+    child.on("error", (e) => {
+      reason = e.message;
+      stop();
+    });
+    child.on("exit", stop);
+    let up = false;
+    for (let i = 0; i < 80 && !ended; i++) {
+      try {
+        const r = await fetch("http://" + url + "/capabilities", {
+          redirect: "error",
+          headers: { Authorization: "Bearer " + token },
+          signal: (
+            AbortSignal as unknown as { timeout(ms: number): AbortSignal }
+          ).timeout(500),
+        });
+        if (r.ok) {
+          up = true;
+          break;
+        }
+      } catch {}
+      await delay(100);
+    }
+    if (signal.aborted) return;
+    if (!up || ended) throw Error("Screen Relay did not start: " + reason);
+    const socket = new WebSocket("ws://" + url + "/stream?view=1", [
+      "nsl1",
+      "bearer." + token,
+    ]);
+    ws = socket;
+    socket.binaryType = "arraybuffer";
+    let chain = Promise.resolve(),
+      bytes = 0;
+    await new Promise<void>((resolve, reject) => {
+      socket.onopen = () => {
+        peers.set(lease, socket);
+        chain = push({ lease }).catch(reject);
+      };
+      socket.onmessage = (e) => {
+        const data = new Uint8Array(e.data as ArrayBuffer);
+        bytes += data.length;
+        if (bytes > 8 * 1024 * 1024 || data.length > 2800000) {
+          reject(Error("Viewer bridge capacity exceeded"));
+          return;
+        }
+        chain = chain
+          .then(() => push(data))
+          .then(() => {
+            bytes -= data.length;
+          })
+          .catch(reject);
+      };
+      socket.onerror = () => reject(Error("Screen Relay connection failed"));
+      socket.onclose = (e) =>
+        signal.aborted
+          ? resolve()
+          : reject(Error("Screen Relay closed: " + e.code + " " + e.reason));
+    });
+  } finally {
+    stop();
+    signal.removeEventListener("abort", stop);
+    if (dir) await rm(dir, { recursive: true, force: true });
+    count--;
+  }
+}

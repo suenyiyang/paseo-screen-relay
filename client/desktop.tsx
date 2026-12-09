@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useRef, useState } from "react";
 import { View, Text, Pressable, ScrollView } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -7,105 +7,100 @@ import {
   type PluginScreenProps,
 } from "@getpaseo/plugin/client";
 import { HtmlFrame, type HtmlFrameHandle } from "@getpaseo/plugin/client/ui";
-import { catalog, gesture, live, type Source } from "../shared/desktop";
-import { player, base64 } from "./player";
-function Button({
-  label,
+import { catalog, stream, ack } from "../shared/desktop";
+import { html } from "./viewer.generated";
+import { base64 } from "./base64";
+function Link({
+  title,
+  act,
   color,
-  action,
 }: {
-  label: string;
+  title: string;
+  act: () => void;
   color: string;
-  action: () => void;
 }) {
   return (
-    <Pressable
-      accessibilityRole="button"
-      onPress={action}
-      style={{ padding: 10 }}
-    >
-      <Text style={{ color, fontWeight: "600" }}>{label}</Text>
+    <Pressable accessibilityRole="button" onPress={act} style={{ padding: 10 }}>
+      <Text style={{ color }}>{title}</Text>
     </Pressable>
   );
 }
-function Viewer({
-  s,
-  color,
-  close,
+function Pipe({
+  id,
+  frame,
+  lease,
+  failed,
 }: {
-  s: Source;
-  color: string;
+  id: string;
+  frame: React.RefObject<HtmlFrameHandle | null>;
+  lease: React.RefObject<string>;
+  failed: (s: string) => void;
+}) {
+  const s = useSubscription(stream, { id }, (v) => {
+    if (v instanceof Uint8Array)
+      frame.current?.postMessage({ bytes: base64(v) });
+    else {
+      lease.current = v.lease;
+      frame.current?.postMessage("open");
+    }
+  });
+  return s.status === "error" ? (
+    <Text style={{ color: "#df6666" }} onPress={() => failed(s.error.message)}>
+      {s.error.message}
+    </Text>
+  ) : null;
+}
+function Viewer({
+  id,
+  close,
+  color,
+}: {
+  id: string;
   close: () => void;
+  color: string;
 }) {
   const frame = useRef<HtmlFrameHandle>(null),
-    ready = useRef(false),
-    sending = useRef(false),
-    last = useRef(0),
-    lease = useRef("");
-  const [control, setControl] = useState(false),
-    [err, error] = useState("");
-  const input = useRpc(gesture);
-  const stream = useSubscription(live, { id: s.id }, (event) => {
-    if (!(event instanceof Uint8Array)) {
-      lease.current = event.lease;
-      return;
-    }
-    if (!ready.current || sending.current) return;
-    sending.current = true;
-    frame.current?.postMessage(base64(event));
-  });
+    lease = useRef(""),
+    send = useRpc(ack),
+    tail = useRef(Promise.resolve());
+  const [connected, set] = useState(false),
+    [err, fail] = useState("");
   return (
     <View style={{ flex: 1 }}>
-      <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
-        <Button label="← Stop / displays" color={color} action={close} />
-        {s.control && (
-          <Button
-            label={control ? "Disable control" : "Enable control"}
-            color={color}
-            action={() => setControl(!control)}
-          />
-        )}
-      </View>
-      <Text style={{ color }}>
-        {s.label} · {stream.status} · {control ? "tap or drag" : "view only"}
-      </Text>
-      {(err || stream.status === "error") && (
-        <Text style={{ color }}>
-          {err || (stream.status === "error" ? stream.error.message : "")}
-        </Text>
+      <Link
+        title="← Stop / displays · Screen Relay · read only"
+        color={color}
+        act={close}
+      />
+      {!!err && <Text style={{ color }}>{err}</Text>}
+      {connected && !err && (
+        <Pipe id={id} frame={frame} lease={lease} failed={fail} />
       )}
       <HtmlFrame
         ref={frame}
         fill
         autoHeight={false}
-        html={player}
-        onError={(e) => error(e.message)}
+        html={html}
+        onError={(e) => fail(e.message)}
         onMessage={(m) => {
-          if (m === "ready") {
-            ready.current = true;
-            sending.current = false;
-          } else if (m === "shown") {
-            sending.current = false;
-            last.current = Date.now();
-          } else if (m === "decode-error") {
-            sending.current = false;
-            error("JPEG decoder rejected frame");
+          if (m === "connect") set(true);
+          else if (m === "disconnect") {
+            lease.current = "";
+            set(false);
           } else if (
-            control &&
-            stream.status === "live" &&
-            Date.now() - last.current < 2000 &&
-            lease.current &&
             m &&
             typeof m === "object" &&
-            "points" in m &&
-            Array.isArray(m.points) &&
-            m.points.length === 4 &&
-            m.points.every((n) => typeof n === "number" && n >= 0 && n <= 1)
+            "ack" in m &&
+            Array.isArray(m.ack) &&
+            lease.current
           ) {
-            const [x, y, endX, endY] = m.points;
-            void input({ lease: lease.current, x, y, endX, endY }).catch((e) =>
-              error(String(e)),
-            );
+            const payload = { lease: lease.current, packet: m.ack as number[] };
+            tail.current = tail.current
+              .then(async () => {
+                if (lease.current === payload.lease && !(await send(payload)))
+                  throw Error("Stream expired");
+              })
+              .catch((e) => fail(String(e)));
           }
         }}
       />
@@ -113,45 +108,40 @@ function Viewer({
   );
 }
 export function Desktop({ theme }: PluginScreenProps) {
-  const list = useRpc(catalog),
+  const rpc = useRpc(catalog),
     q = useQuery({
-      queryKey: ["desktop.sources"],
-      queryFn: () => list({}),
+      queryKey: ["relay.sources"],
+      queryFn: () => rpc({}),
       retry: false,
-    });
-  const [s, select] = useState<Source | null>(null),
+    }),
+    [id, select] = useState(""),
     color = theme.colors.foreground;
   return (
     <View
-      style={{ flex: 1, backgroundColor: theme.colors.surface0, padding: 8 }}
+      style={{ flex: 1, padding: 8, backgroundColor: theme.colors.surface0 }}
     >
-      {!HtmlFrame ? (
-        <Text style={{ color }}>Update the Paseo app to use HtmlFrame.</Text>
-      ) : s ? (
-        <Viewer key={s.id} s={s} color={color} close={() => select(null)} />
+      {id ? (
+        <Viewer key={id} id={id} close={() => select("")} color={color} />
       ) : (
         <ScrollView>
-          <Text style={{ color, fontSize: 20 }}>Shared displays</Text>
-          <Button
-            label="Refresh display list"
+          <Text style={{ color }}>Screen Relay · shared desktops</Text>
+          <Link
+            title="Refresh displays"
+            act={() => void q.refetch()}
             color={color}
-            action={() => {
-              void q.refetch();
-            }}
           />
-          {q.isPending && <Text style={{ color }}>Loading…</Text>}
           {q.error && <Text style={{ color }}>{q.error.message}</Text>}
-          {q.data?.warnings.map((t) => (
-            <Text key={t} style={{ color }}>
-              {t}
+          {q.data?.length === 0 && (
+            <Text style={{ color }}>
+              No desktop shared. Enable a host session in config.json.
             </Text>
-          ))}
-          {q.data?.sources.map((v) => (
-            <Button
-              key={v.id}
-              label={v.label}
+          )}
+          {q.data?.map((s) => (
+            <Link
+              key={s.id}
+              title={s.label}
+              act={() => select(s.id)}
               color={color}
-              action={() => select(v)}
             />
           ))}
         </ScrollView>

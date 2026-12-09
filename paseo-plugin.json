@@ -1,7 +1,11 @@
 {
   "id": "paseo-remote-desktop",
   "name": "Remote Desktop",
-  "description": "Live, host-approved desktop displays over the existing Paseo connection.",
+  "description": "Vercel Labs Screen Relay over your existing Paseo connection.",
+  "build": [
+    ["npm", "ci", "--omit=dev", "--ignore-scripts"],
+    ["node", "scripts/prepare-relay.mjs"]
+  ],
   "requirements": {
     "paseo": ">=0.20.2",
     "app": ">=0.20.0"

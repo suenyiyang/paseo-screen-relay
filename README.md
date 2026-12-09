@@ -1,51 +1,15 @@
-# Paseo Remote Desktop · MVP
+# Paseo Remote Desktop — Screen Relay edition
 
-Pick **Remote Desktop → host → display**. The screen runs on phone and desktop using Paseo HtmlFrame. It subscribes to continuously produced MJPEG, not a request per gesture. A frame is at most 1280 pixels wide; target 10 fps (not guaranteed). The frame page has no network allowlist. Frames are not saved. Leaving the viewer releases the subscription and stops the capture process. Each selected display gets its own subscription; this version switches between displays, it does not show a simultaneous mosaic.
+This replaces the original Motion JPEG implementation. No custom screen capture, JPEG fallback, Swift helper, xdotool or H.264 decoder. Use the selected host's sidebar → Remote Desktop → display; Stop releases the stream.
 
-## Try without exposing a desktop
+**Architecture.** Screen Relay 0.2.0's native engine → authenticated WebSocket on a random loopback port → Paseo binary subscription → sandboxed HtmlFrame → unmodified upstream viewer JS. A small lexical WebSocket adapter replaces the viewer's network socket. Only NSL1 ACKs go back over a lease-scoped RPC, after the real viewer draws or drops a frame. Engine credentials never enter the client. A JSON/base64 copy is required only across the final HtmlFrame bridge. No new client-facing listener. Each view starts its own engine, up to four. Not a general-purpose proxy. Always watch-only: no input, audio, clipboard, WebRTC or SSH. Do not enable on daemons accessible to untrusted people.
 
-On each intended daemon: Paseo daemon 0.20.2+, viewer app 0.20.0+ (0.20.0 mobile playback pending device verification), Node 22.18+/24 for development. FFmpeg with lavfi/MJPEG for the demo and x11grab for Linux desktop capture; it must be on the **daemon's** PATH.
+**Installation.** Daemon 0.20.2+, app 0.20.0+ with H.264 WebCodecs and HtmlFrame, Node 22.18+/24. Install the plugin on each **capture** host (not every viewing device). Git/registry installs use the pinned npm package and prepare viewer assets during installation. Path installs: run `npm ci && node scripts/prepare-relay.mjs && npm run typecheck && npm test` before `paseo plugin install "$PWD"`. This project does not distribute a native engine. If not already installed, run the pinned upstream installer locally, e.g. `npx --package=screen-relay@0.2.0 screen-relay install`. This may require system libraries/build tools and administrator approval. Do not auto-elevate from the daemon. Windows may need MSYS2 DLLs on the daemon PATH; macOS needs Screen Recording permission for the actual capture process. Run in the interactive user's session. A viewing-only machine does not need a native engine.
 
-1. In this checkout run `npm ci && npm run typecheck && npm test`.
-2. With trusted plugins enabled, run `paseo plugin install "$PWD"`. Reload after edits with `paseo plugin reload paseo-remote-desktop`.
-3. Choose **Test pattern**. It animates even with no input. Select **Stop / displays** when done.
+**Host approval.** User config: `~/.config/paseo-remote-desktop/config.json`. No approved sessions means no real desktop is offered. Existing X11 opt-in is preserved. On Linux X11, list sessions with their actual local Xauthority path, e.g. `{"sessions":[{"display":":37.0","authority":"/home/YOU/.Xauthority"}]}`. The engine shares each X desktop as one canvas, not a separate feed per XRandR monitor. The plugin currently exposes X11 on Linux, not Wayland. On Mac/Windows approve with `{"shareDesktop":true}` for the main display; optionally add `"outputs":["..."]` with explicit upstream output IDs (CGDirectDisplayID / Windows device name). No automatic physical-display discovery on those platforms yet. Optional `engine` is the absolute path of a trusted relay-engine binary. Defaults are upstream's per-user engine/0.2.0 directory or ~/.local/share/paseo-screen-relay. Screen sharing of office machines requires authorization; no agent tools or unattended permission grants.
 
-## Share real screens (explicit opt-in)
+**Troubleshoot.** No JS screenshot fallback by design. If you see “WebCodecs unavailable” or “codec unsupported”, the embedded viewer cannot decode H.264 on that client. Server logs: `paseo plugin logs paseo-remote-desktop`. Stop a view by leaving the viewer, or disable the plugin to stop all views. Editing the allowlist does not terminate existing streams.
 
-Only do this on hosts and sessions you are permitted to share. Any Paseo client authorized to use this plugin on the daemon can view an enabled display. There is no separate per-device ACL. Do not use on a daemon accessible to untrusted clients. Configure **on the capture host**, not the viewing device. Store the file at `~/.config/paseo-remote-desktop/config.json` (directory mode 700, file mode 600). No config means demo only.
+**Tests.** `npm test` is synthetic. `node test/viewer-smoke.mjs :37.0` is opt-in and requires an already-approved, running X display, Chrome, and a native engine. It exercises the real engine and upstream viewer in a sandboxed frame and verifies return ACKs, saving no screenshots. Desktop Chromium on Linux does not verify native phone playback, Mac, Windows or relay latency.
 
-**Linux X11 / xrdp** — list each approved session DISPLAY and optionally the path to its existing user-owned Xauthority. Do not copy cookie values, change X server access controls, or start another login session. Needs xrandr; xdotool only for input. Example (replace paths and displays):
-
-```json
-{
-  "sessions": [
-    { "display": ":10.0", "authority": "/home/YOU/.Xauthority" },
-    { "display": ":11.0" }
-  ],
-  "allowInput": false
-}
-```
-
-Each RandR monitor in these sessions appears as a separate target. Unreachable sessions show a warning. Wayland, other users' sessions and hidden virtual workspaces are not captured. The daemon needs local access to the graphical session; a container is not a substitute for the session owner.
-
-**macOS 13+** — experimental host helper. Build locally on the Mac with Xcode tools, from this checkout:
-
-```sh
-mkdir -p bin
-xcrun swiftc -parse-as-library -O native/mac/Desktop.swift -o bin/desktop-helper
-```
-
-Use a stable binary path and your organization's approved signing / Screen Recording authorization procedure. Run the helper's `list` locally as the logged-in GUI user first; TCC may attribute the grant differently when launched by the daemon. Configure `{"macHelper":"/ABSOLUTE/PATH/bin/desktop-helper","allowInput":false}`. Each active display's current Space is shareable, not all hidden Spaces. Input additionally requires Accessibility permission. Locked, protected or sleeping displays may not be available. A Mac used **only as a viewer** needs none of these capture permissions or helpers.
-
-**Input:** opt in with `allowInput: true` on the host and select **Enable control** in the viewer. Tap/click sends a primary click; dragging commits a start-to-end drag on release. No keyboard, clipboard, audio, right-click or live pointer tracking in v0.1. Only one outstanding gesture per stream. The server rechecks the display and policy for each gesture. Do not use it for passwords or protected consent dialogs.
-
-**Stop sharing:** stop the view or disable the plugin for immediate revocation of all active streams. Editing the file changes the catalog and input authorization; it does **not** terminate an existing viewer. Do not rely on app backgrounding to stop a view.
-
-## Acceptance checklist
-
-- Animate the demo via Devbox direct from desktop and phone. Stop and verify capture exits.
-- Enable one authorized X session; compare its physical outputs to the list and test click and drag in a disposable window.
-- On Mac, build helper, authorize, then view each screen over the existing relay. Compare latency/agent responsiveness with and without streaming. Test portrait/landscape and dark mode.
-- Remove permission, disconnect, change screen geometry, stop/reload the plugin. Verify no control applies to a stale display.
-
-The Linux CI-style tests use synthetic media only; they do not establish phone/relay performance or macOS TCC behavior.
+Upstream: https://github.com/vercel-labs/screen-relay · https://screen-relay.dev/docs. See THIRD-PARTY for viewer license and notices.

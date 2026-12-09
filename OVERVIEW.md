@@ -1,5 +1,5 @@
 # Remote Desktop
 
-Watch a selected host display inside Paseo on desktop or mobile. A continuous Motion JPEG feed uses the selected daemon's binary subscription transport; a separate RPC delivers click and drag gestures. There is no additional network listener or external service.
+Watch an explicitly shared desktop on the selected Paseo host. The Vercel Labs Screen Relay engine handles capture and H.264 encoding. Its bundled viewer handles decoding and rendering, inside Paseo. The plugin carries the viewer's binary stream and acknowledgements over the existing authenticated daemon connection.
 
-Only a generated test pattern is available by default. The host owner chooses X11 sessions or enables the macOS capture helper; input requires separate opt-in. See README.md for requirements and limits.
+Read-only trial: clipboard, microphone, audio, input and WebRTC are not forwarded. Each host needs a compatible native Screen Relay engine and an authorized graphical session. Mobile requires WebCodecs H.264 in the Paseo app's embedded browser. No public engine port or SSH tunnel is used.
