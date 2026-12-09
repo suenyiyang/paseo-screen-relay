@@ -3,10 +3,17 @@ import { catalog, stream, ack } from "./shared/desktop";
 import { watch, acknowledge } from "./server/watch";
 import { host } from "./server/host";
 export default function contribute(server: PluginServerContext) {
-  server.handle(catalog, async () =>
-    (await host()).sources.map(({ id, label }) => ({ id, label })),
+  server.handle(catalog, async () => {
+    const { sources, allowInput } = await host();
+    return sources.map(({ id, label }) => ({
+      id,
+      label,
+      canControl: allowInput,
+    }));
+  });
+  server.handle(stream, ({ id, control }, { signal, push }) =>
+    watch(id, signal, push, control),
   );
-  server.handle(stream, ({ id }, { signal, push }) => watch(id, signal, push));
   server.handle(ack, ({ lease, packet }) => acknowledge(lease, packet));
   return () => {};
 }

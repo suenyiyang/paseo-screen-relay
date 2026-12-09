@@ -10,6 +10,13 @@ import { HtmlFrame, type HtmlFrameHandle } from "@getpaseo/plugin/client/ui";
 import { catalog, stream, ack } from "../shared/desktop";
 import { html } from "./viewer.generated";
 import { base64 } from "./base64";
+// Mode is selected before connecting; leave the view to relinquish it.
+const controlPage = html
+  .replace("#scope=watch&transport=ws", "#scope=control&transport=ws")
+  .replace(
+    "</head>",
+    '<style>[data-action="control"]{display:none!important}</style></head>',
+  );
 function Link({
   title,
   act,
@@ -27,16 +34,18 @@ function Link({
 }
 function Pipe({
   id,
+  control,
   frame,
   lease,
   failed,
 }: {
   id: string;
+  control: boolean;
   frame: React.RefObject<HtmlFrameHandle | null>;
   lease: React.RefObject<string>;
   failed: (s: string) => void;
 }) {
-  const s = useSubscription(stream, { id }, (v) => {
+  const s = useSubscription(stream, { id, control }, (v) => {
     if (v instanceof Uint8Array)
       frame.current?.postMessage({ bytes: base64(v) });
     else {
@@ -52,10 +61,12 @@ function Pipe({
 }
 function Viewer({
   id,
+  control,
   close,
   color,
 }: {
   id: string;
+  control: boolean;
   close: () => void;
   color: string;
 }) {
@@ -68,19 +79,29 @@ function Viewer({
   return (
     <View style={{ flex: 1 }}>
       <Link
-        title="← Stop / displays · Screen Relay · read only"
+        title={
+          control
+            ? "← Release control / displays"
+            : "← Stop / displays · read only"
+        }
         color={color}
         act={close}
       />
       {!!err && <Text style={{ color }}>{err}</Text>}
       {connected && !err && (
-        <Pipe id={id} frame={frame} lease={lease} failed={fail} />
+        <Pipe
+          id={id}
+          control={control}
+          frame={frame}
+          lease={lease}
+          failed={fail}
+        />
       )}
       <HtmlFrame
         ref={frame}
         fill
         autoHeight={false}
-        html={html}
+        html={control ? controlPage : html}
         onError={(e) => fail(e.message)}
         onMessage={(m) => {
           if (m === "connect") set(true);
@@ -115,13 +136,20 @@ export function Desktop({ theme }: PluginScreenProps) {
       retry: false,
     }),
     [id, select] = useState(""),
+    [control, setControl] = useState(false),
     color = theme.colors.foreground;
   return (
     <View
       style={{ flex: 1, padding: 8, backgroundColor: theme.colors.surface0 }}
     >
       {id ? (
-        <Viewer key={id} id={id} close={() => select("")} color={color} />
+        <Viewer
+          key={id}
+          id={id}
+          control={control}
+          close={() => select("")}
+          color={color}
+        />
       ) : (
         <ScrollView>
           <Text style={{ color }}>Screen Relay · shared desktops</Text>
@@ -137,12 +165,26 @@ export function Desktop({ theme }: PluginScreenProps) {
             </Text>
           )}
           {q.data?.map((s) => (
-            <Link
-              key={s.id}
-              title={s.label}
-              act={() => select(s.id)}
-              color={color}
-            />
+            <View key={s.id}>
+              <Link
+                title={"View · " + s.label}
+                act={() => {
+                  setControl(false);
+                  select(s.id);
+                }}
+                color={color}
+              />
+              {s.canControl && (
+                <Link
+                  title={"Control desktop · " + s.label}
+                  act={() => {
+                    setControl(true);
+                    select(s.id);
+                  }}
+                  color={color}
+                />
+              )}
+            </View>
           ))}
         </ScrollView>
       )}

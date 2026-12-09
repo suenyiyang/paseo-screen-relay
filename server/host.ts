@@ -14,6 +14,7 @@ const cfg = z.object({
     )
     .max(16)
     .default([]),
+  allowInput: z.boolean().default(false),
   shareDesktop: z.boolean().default(false),
   outputs: z.array(z.string().min(1).max(100)).max(16).default([]),
   engine: z.string().refine(isAbsolute).optional(),
@@ -80,5 +81,5 @@ export async function host() {
             extra: o ? ["--output", o] : [],
           }))
         : [];
-  return { engine, sources };
+  return { engine, sources, allowInput: c.allowInput };
 }

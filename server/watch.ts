@@ -6,19 +6,23 @@ import { join, dirname } from "node:path";
 import { randomUUID, randomBytes } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { host, assets } from "./host.ts";
-const peers = new Map<string, WebSocket>();
+const peers = new Map<string, { ws: WebSocket; control: boolean }>();
+const controllers = new Set<string>();
 let count = 0;
 export function acknowledge(lease: string, packet: number[]) {
-  const ws = peers.get(lease),
+  const peer = peers.get(lease),
+    ws = peer?.ws,
     a = Uint8Array.from(packet),
     v = new DataView(a.buffer);
   if (
     !ws ||
     ws.readyState !== 1 ||
-    ![20, 24].includes(a.length) ||
+    !(
+      (a[5] === 2 && [20, 24].includes(a.length)) ||
+      (peer?.control && a.length === 36 && a[5] === 3 && v.getUint32(12) === 0)
+    ) ||
     v.getUint32(0) !== 0x4e534c31 ||
     a[4] !== 1 ||
-    a[5] !== 2 ||
     v.getUint16(6) !== 0 ||
     v.getUint32(16) !== a.length - 20
   )
@@ -40,12 +44,19 @@ export async function watch(
   id: string,
   signal: AbortSignal,
   push: (v: Uint8Array | { lease: string }) => Promise<void>,
+  control = false,
 ) {
-  const { engine, sources } = await host();
+  const { engine, sources, allowInput } = await host();
   const s = sources.find((s) => s.id === id);
   if (!s) throw Error("Display not shared");
   if (signal.aborted) return;
   if (count >= 4) throw Error("Too many active viewers");
+  if (control && !allowInput) throw Error("Host does not allow remote input");
+  if (control && controllers.has(id))
+    throw Error(
+      "Another viewer controls this display. Stop that session first.",
+    );
+  if (control) controllers.add(id);
   count++;
   const lease = randomUUID();
   let dir = "",
@@ -125,17 +136,17 @@ export async function watch(
     }
     if (signal.aborted) return;
     if (!up || ended) throw Error("Screen Relay did not start: " + reason);
-    const socket = new WebSocket("ws://" + url + "/stream?view=1", [
-      "nsl1",
-      "bearer." + token,
-    ]);
+    const socket = new WebSocket(
+      "ws://" + url + (control ? "/stream" : "/stream?view=1"),
+      ["nsl1", "bearer." + token],
+    );
     ws = socket;
     socket.binaryType = "arraybuffer";
     let chain = Promise.resolve(),
       bytes = 0;
     await new Promise<void>((resolve, reject) => {
       socket.onopen = () => {
-        peers.set(lease, socket);
+        peers.set(lease, { ws: socket, control });
         chain = push({ lease }).catch(reject);
       };
       socket.onmessage = (e) => {
@@ -161,6 +172,7 @@ export async function watch(
   } finally {
     stop();
     signal.removeEventListener("abort", stop);
+    if (control) controllers.delete(id);
     if (dir) await rm(dir, { recursive: true, force: true });
     count--;
   }

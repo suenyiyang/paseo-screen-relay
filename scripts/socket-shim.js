@@ -20,7 +20,11 @@ class WebSocket {
       data.byteOffset ?? 0,
       data.byteLength,
     );
-    if (a.length <= 24 && a[5] === 2) tell({ ack: Array.from(a) });
+    if (
+      (a.length <= 24 && a[5] === 2) ||
+      (location.hash.includes("scope=control") && a.length === 36 && a[5] === 3)
+    )
+      tell({ ack: Array.from(a) });
   }
   close() {
     this.readyState = 3;
