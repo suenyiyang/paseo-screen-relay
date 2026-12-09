@@ -1,4 +1,4 @@
-# Paseo Remote Desktop — Screen Relay edition
+# paseo-screen-relay
 
 This replaces the original Motion JPEG implementation. No custom screen capture, JPEG fallback, Swift helper, xdotool or H.264 decoder. Use the selected host's sidebar → Remote Desktop → display; Stop releases the stream.
 
@@ -8,7 +8,7 @@ This replaces the original Motion JPEG implementation. No custom screen capture,
 
 **Host approval.** User config: `~/.config/paseo-remote-desktop/config.json`. No approved sessions means no real desktop is offered. Existing X11 opt-in is preserved. On Linux X11, list sessions with their actual local Xauthority path, e.g. `{"sessions":[{"display":":37.0","authority":"/home/YOU/.Xauthority"}]}`. The engine shares each X desktop as one canvas, not a separate feed per XRandR monitor. The plugin currently exposes X11 on Linux, not Wayland. On Mac/Windows approve with `{"shareDesktop":true}` for the main display; optionally add `"outputs":["..."]` with explicit upstream output IDs (CGDirectDisplayID / Windows device name). No automatic physical-display discovery on those platforms yet. Optional `engine` is the absolute path of a trusted relay-engine binary. Defaults are upstream's per-user engine/0.2.0 directory or ~/.local/share/paseo-screen-relay. Screen sharing of office machines requires authorization; no agent tools or unattended permission grants.
 
-**Troubleshoot.** No JS screenshot fallback by design. If you see “WebCodecs unavailable” or “codec unsupported”, the embedded viewer cannot decode H.264 on that client. Server logs: `paseo plugin logs paseo-remote-desktop`. Stop a view by leaving the viewer, or disable the plugin to stop all views. Editing the allowlist does not terminate existing streams.
+**Troubleshoot.** No JS screenshot fallback by design. If you see “WebCodecs unavailable” or “codec unsupported”, the embedded viewer cannot decode H.264 on that client. Server logs: `paseo plugin logs paseo-screen-relay` (use `paseo-remote-desktop` for the original installation ID). Stop a view by leaving the viewer, or disable the plugin to stop all views. Editing the allowlist does not terminate existing streams.
 
 **Tests.** `npm test` is synthetic. `node test/viewer-smoke.mjs :37.0` is opt-in and requires an already-approved, running X display, Chrome, and a native engine. It exercises the real engine and upstream viewer in a sandboxed frame and verifies return ACKs, saving no screenshots. Desktop Chromium on Linux does not verify native phone playback, Mac, Windows or relay latency.
 

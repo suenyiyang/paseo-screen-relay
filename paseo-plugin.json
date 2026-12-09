@@ -1,6 +1,6 @@
 {
-  "id": "paseo-remote-desktop",
-  "name": "Remote Desktop",
+  "id": "paseo-screen-relay",
+  "name": "Paseo Screen Relay",
   "description": "Vercel Labs Screen Relay over your existing Paseo connection.",
   "build": [
     ["npm", "ci", "--omit=dev", "--ignore-scripts"],

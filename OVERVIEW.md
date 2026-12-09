@@ -1,4 +1,4 @@
-# Remote Desktop
+# Paseo Screen Relay
 
 Watch an explicitly shared desktop on the selected Paseo host. The Vercel Labs Screen Relay engine handles capture and H.264 encoding. Its bundled viewer handles decoding and rendering, inside Paseo. The plugin carries the viewer's binary stream and acknowledgements over the existing authenticated daemon connection.
 

@@ -1,5 +1,6 @@
 {
-  "name": "paseo-remote-desktop",
+  "name": "paseo-screen-relay",
+  "repository": "github:suenyiyang/paseo-screen-relay",
   "private": true,
   "version": "0.2.0",
   "files": [
