@@ -94,7 +94,7 @@ export async function watch(
         "--viewer-dir",
         assets,
         "--fps",
-        "20",
+        "30",
         "--mic",
         "off",
         "--audio-output",
