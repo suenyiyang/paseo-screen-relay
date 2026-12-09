@@ -1,51 +1,17 @@
 import { readFile, access } from "node:fs/promises";
-import { homedir } from "node:os";
-import { join, isAbsolute } from "node:path";
-import { z } from "zod";
-const local = join(homedir(), ".local", "share");
+import { join } from "node:path";
+import { local, configFile, configSchema, engineCandidates } from "./config.ts";
 export const assets = join(local, "paseo-screen-relay", "0.2.0", "viewer");
-const cfg = z.object({
-  sessions: z
-    .array(
-      z.object({
-        display: z.string().regex(/^:\d+(?:\.\d+)?$/),
-        authority: z.string().optional(),
-      }),
-    )
-    .max(16)
-    .default([]),
-  allowInput: z.boolean().default(false),
-  shareDesktop: z.boolean().default(false),
-  outputs: z.array(z.string().min(1).max(100)).max(16).default([]),
-  engine: z.string().refine(isAbsolute).optional(),
-});
 export async function host() {
   let data: unknown = {};
   try {
-    data = JSON.parse(
-      await readFile(
-        join(homedir(), ".config", "paseo-remote-desktop", "config.json"),
-        "utf8",
-      ),
-    );
+    data = JSON.parse(await readFile(configFile, "utf8"));
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
   }
-  const c = cfg.parse(data);
-  const win = process.platform === "win32",
-    name = win ? "relay-engine.exe" : "relay-engine";
-  const candidates = c.engine
-    ? [c.engine]
-    : [
-        join(
-          process.env.XDG_DATA_HOME || local,
-          "screen-relay",
-          "engine",
-          "0.2.0",
-          name,
-        ),
-        join(local, "paseo-screen-relay", name),
-      ];
+  const c = configSchema.parse(data);
+  const win = process.platform === "win32";
+  const candidates = engineCandidates(c.engine);
   let engine = "";
   for (const p of candidates) {
     try {
@@ -56,7 +22,7 @@ export async function host() {
   }
   if (!engine)
     throw Error(
-      "Screen Relay native engine missing. Run the pinned screen-relay install on this host (README).",
+      "Screen Relay native engine missing. Run the host setup wizard on the capture machine.",
     );
   await access(join(assets, "viewer.js"));
   const sources =

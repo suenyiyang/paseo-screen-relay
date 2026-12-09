@@ -4,7 +4,39 @@ This replaces the original Motion JPEG implementation. No custom screen capture,
 
 **Architecture.** Screen Relay 0.2.0's native engine → authenticated WebSocket on a random loopback port → Paseo binary subscription → sandboxed HtmlFrame → unmodified upstream viewer JS. A small lexical WebSocket adapter replaces the viewer's network socket. NSL1 ACKs and, on a control lease only, native input records go back over a lease-scoped RPC, after the real viewer draws or drops a frame. Engine credentials never enter the client. A JSON/base64 copy is required only across the final HtmlFrame bridge. No new client-facing listener. Each view starts its own engine, up to four. Not a general-purpose proxy. View is always read-only. With host opt-in (`"allowInput":true`), select **Control desktop** to use upstream pointer and keyboard input. One controller per display; exit with **Release control / displays**. Disable/reload the plugin to revoke current sessions immediately. No audio, clipboard, WebRTC or SSH. Do not enable on daemons accessible to untrusted people.
 
-**Installation.** Daemon 0.20.2+, app 0.20.0+ with H.264 WebCodecs and HtmlFrame, Node 22.18+/24. Install the plugin on each **capture** host (not every viewing device). Git/registry installs use the pinned npm package and prepare viewer assets during installation. Path installs: run `npm ci && node scripts/prepare-relay.mjs && npm run typecheck && npm test` before `paseo plugin install "$PWD"`. This project does not distribute a native engine. If not already installed, run the pinned upstream installer locally, e.g. `npx --package=screen-relay@0.2.0 screen-relay install`. This may require system libraries/build tools and administrator approval. Do not auto-elevate from the daemon. Windows may need MSYS2 DLLs on the daemon PATH; macOS needs Screen Recording permission for the actual capture process. Run in the interactive user's session. A viewing-only machine does not need a native engine.
+**Installation.** Daemon 0.20.2+, app 0.20.0+ with H.264 WebCodecs and HtmlFrame, Node 22.18+/24. Install the plugin on each **capture** host (not every viewing device). Git/registry installs use the pinned npm package and prepare viewer assets during installation. Path installs: run `npm ci && node scripts/prepare-relay.mjs && npm run typecheck && npm test` before `paseo plugin install "$PWD"`. A viewing-only machine does not need a native engine.
+
+### One-time host setup
+
+Enabling a plugin is not consent to broadcast a screen. If the host already has a working engine and approved display, just open **Remote Desktop → View**. Otherwise open a terminal on the **capture host**, as the same user that runs the Paseo daemon. On Linux an ordinary SSH terminal (no X forwarding) is enough. Run `paseo plugin ls` and `cd` into the Screen Relay row's **DIRECTORY** (quote paths containing spaces). From there the command is the same in PowerShell, Terminal and Linux shells:
+
+```sh
+node scripts/setup-host.mjs
+```
+
+Run the wizard as yourself, **not** `sudo node ...`. It offers the bundled Screen Relay 0.2.0 installer if needed. Review upstream's package/build prompts; enter passwords only at the operating system prompt. The wizard names the desktop and whether existing host settings allow control. Only confirming the sharing prompt and passing the engine's local capture check saves the configuration. A fresh host is view-only. Rerunning preserves other displays and settings. Finish with **Remote Desktop → Refresh displays → View**; no plugin reload is required.
+
+### Share an existing Linux desktop over SSH
+
+The devbox must already have a running local X11 session (for example, xrdp). From the installed plugin directory, substitute that session's real display and matching authority file:
+
+```sh
+DISPLAY=:37.0 XAUTHORITY="$HOME/.Xauthority" node scripts/setup-host.mjs
+```
+
+The wizard verifies access with `xdpyinfo` before offering to install Screen Relay. If the session is missing or inaccessible, it stops with a diagnostic; it never creates or starts a desktop. Do not use an SSH-forwarded display such as `localhost:10.0`.
+
+| Capture host | What you may have to do locally |
+| --- | --- |
+| Linux | Use a terminal in the intended **X11** session or specify its variables over SSH. The wizard uses its local `DISPLAY` and readable `XAUTHORITY` (normally `~/.Xauthority`). Wayland/XWayland and SSH forwarding are not supported. The upstream installer may ask for sudo to install build dependencies. |
+| macOS 12.3+ | Install Homebrew/build tools if requested. Screen Relay 0.2.0 requires both Screen Recording and Accessibility even for view-only capture. Review the OS prompts in Privacy & Security. A check from Terminal does not grant access to a different app launching the Paseo daemon; approve the actual launcher and restart it if macOS requests it. |
+| Windows 10+ | Run PowerShell in the signed-in desktop, not as a Session 0 service. Upstream may install MSYS2 via winget; if it requests elevation, use the same desktop account. Follow its ACL checks; don't bypass a trust failure. If the engine cannot load DLLs, ensure the **trusted** `C:\msys64\ucrt64\bin` is on the terminal and daemon user's PATH, then relaunch them to pick up changes. |
+
+**Prompt to give an assistant on the capture host:**
+
+> 帮我配置已安装的 Paseo Screen Relay。先用 `paseo plugin ls` 找到插件目录，确认当前机器、用户和图形会话是我要共享的那一个。如果是 Linux，确认已有运行中的 X11 会话及对应的 DISPLAY/XAUTHORITY；如果没有，请提示我并停止，不要安装或启动桌面环境。给我一条带正确目录的本机终端命令来运行 `node scripts/setup-host.mjs`。让我本人检查安装计划、输入 sudo 或批准 UAC、选择是否共享，并完成系统权限提示；不要代答、改系统安全设置、索要密码或开启远程输入。完成后指导我在 Remote Desktop 点 Refresh displays 和 View；失败时根据错误给出下一步。
+
+To revoke, disable the plugin to stop active streams, then remove the approved X11 session(s) or set `shareDesktop` to `false` before enabling again. Removing the plugin alone does not uninstall system packages or clear the host allowlist.
 
 **Host approval.** User config: `~/.config/paseo-remote-desktop/config.json`. No approved sessions means no real desktop is offered. Existing X11 opt-in is preserved. On Linux X11, list sessions with their actual local Xauthority path, e.g. `{"sessions":[{"display":":37.0","authority":"/home/YOU/.Xauthority"}]}`. The engine shares each X desktop as one canvas, not a separate feed per XRandR monitor. The plugin currently exposes X11 on Linux, not Wayland. On Mac/Windows approve with `{"shareDesktop":true}` for the main display; optionally add `"outputs":["..."]` with explicit upstream output IDs (CGDirectDisplayID / Windows device name). No automatic physical-display discovery on those platforms yet. Optional `engine` is the absolute path of a trusted relay-engine binary. Defaults are upstream's per-user engine/0.2.0 directory or ~/.local/share/paseo-screen-relay. Screen sharing of office machines requires authorization; no agent tools or unattended permission grants.
 

@@ -165,9 +165,16 @@ export function Desktop({ theme }: PluginScreenProps) {
             color={color}
           />
           {q.error && <Text style={{ color }}>{q.error.message}</Text>}
-          {q.data?.length === 0 && (
-            <Text style={{ color }}>
-              No desktop shared. Enable a host session in config.json.
+          {(q.error || q.data?.length === 0) && (
+            <Text selectable style={{ color }}>
+              Host setup: on the capture computer, open a terminal as the
+              signed-in desktop user who runs Paseo. Find the plugin DIRECTORY
+              with `paseo plugin ls`, change to it, then run `node
+              scripts/setup-host.mjs`. On headless Linux, SSH in as the daemon
+              user and set DISPLAY and XAUTHORITY for your running X11 desktop.
+              Setup does not create a desktop. Review and approve in the
+              terminal, then refresh displays here. Do not run the wizard with
+              sudo.
             </Text>
           )}
           {q.data?.map((s) => (
