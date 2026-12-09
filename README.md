@@ -14,7 +14,17 @@ Enabling a plugin is not consent to broadcast a screen. If the host already has 
 node scripts/setup-host.mjs
 ```
 
-Run the wizard as yourself, **not** `sudo node ...`. It offers the bundled Screen Relay 0.2.0 installer if needed. Review upstream's package/build prompts; enter passwords only at the operating system prompt. The wizard names the desktop and whether existing host settings allow control. Only confirming the sharing prompt and passing the engine's local capture check saves the configuration. A fresh host is view-only. Rerunning preserves other displays and settings. Finish with **Remote Desktop → Refresh displays → View**; no plugin reload is required.
+Run the wizard as yourself, **not** `sudo node ...`. It offers the bundled Screen Relay 0.2.0 installer if needed. Review upstream's package/build prompts; enter passwords only at the operating system prompt. The wizard names the desktop and whether existing host settings allow control. In interactive mode, configuration is saved only after you confirm sharing and the engine passes its local capture check. A fresh host is view-only. Rerunning preserves other displays and settings. Finish with **Remote Desktop → Refresh displays → View**; no plugin reload is required.
+
+### Non-interactive setup for agents
+
+From the same directory, after the user authorizes installing any missing dependencies and sharing the target desktop with connected Paseo users, run:
+
+```sh
+node scripts/setup-host.mjs --non-interactive
+```
+
+No TTY or piped answers are needed. The flag accepts **both** the optional upstream installation (including system packages and a native build) and sharing under the existing host policy. It does not enable input, but preserves control if `allowInput` was already set. The same desktop and capture checks must pass before setup writes the configuration. On Linux, set `DISPLAY` and `XAUTHORITY` as below. If privileges or OS permissions are missing, have the user complete that step locally and rerun; do not run the wizard as root or pass it a password.
 
 ### Share an existing Linux desktop over SSH
 
@@ -34,11 +44,11 @@ The wizard verifies access with `xdpyinfo` before offering to install Screen Rel
 
 **Prompt to give an assistant on the capture host:**
 
-> 帮我配置已安装的 Paseo Screen Relay。先用 `paseo plugin ls` 找到插件目录，确认当前机器、用户和图形会话是我要共享的那一个。如果是 Linux，确认已有运行中的 X11 会话及对应的 DISPLAY/XAUTHORITY；如果没有，请提示我并停止，不要安装或启动桌面环境。给我一条带正确目录的本机终端命令来运行 `node scripts/setup-host.mjs`。让我本人检查安装计划、输入 sudo 或批准 UAC、选择是否共享，并完成系统权限提示；不要代答、改系统安全设置、索要密码或开启远程输入。完成后指导我在 Remote Desktop 点 Refresh displays 和 View；失败时根据错误给出下一步。
+> 帮我配置已安装的 Paseo Screen Relay。先用 `paseo plugin ls` 找到插件目录，确认当前机器、用户和图形会话是我要共享的那一个。如果是 Linux，确认已有运行中的 X11 会话及对应的 DISPLAY/XAUTHORITY；如果没有，请提示我并停止，不要安装或启动桌面环境。告诉我目标桌面、现有控制权限和可能安装的依赖。我授权安装并共享后，直接运行 `node scripts/setup-host.mjs --non-interactive`。若需要密码、UAC 或系统权限，请停下来让我在本机处理；不要索要密码、改系统安全设置或开启远程输入。完成后指导我在 Remote Desktop 点 Refresh displays 和 View；失败时根据错误给出下一步。
 
 To revoke, disable the plugin to stop active streams, then remove the approved X11 session(s) or set `shareDesktop` to `false` before enabling again. Removing the plugin alone does not uninstall system packages or clear the host allowlist.
 
-**Host approval.** User config: `~/.config/paseo-remote-desktop/config.json`. No approved sessions means no real desktop is offered. Existing X11 opt-in is preserved. On Linux X11, list sessions with their actual local Xauthority path, e.g. `{"sessions":[{"display":":37.0","authority":"/home/YOU/.Xauthority"}]}`. The engine shares each X desktop as one canvas, not a separate feed per XRandR monitor. The plugin currently exposes X11 on Linux, not Wayland. On Mac/Windows approve with `{"shareDesktop":true}` for the main display; optionally add `"outputs":["..."]` with explicit upstream output IDs (CGDirectDisplayID / Windows device name). No automatic physical-display discovery on those platforms yet. Optional `engine` is the absolute path of a trusted relay-engine binary. Defaults are upstream's per-user engine/0.2.0 directory or ~/.local/share/paseo-screen-relay. Screen sharing of office machines requires authorization; no agent tools or unattended permission grants.
+**Host approval.** User config: `~/.config/paseo-remote-desktop/config.json`. No approved sessions means no real desktop is offered. Existing X11 opt-in is preserved. On Linux X11, list sessions with their actual local Xauthority path, e.g. `{"sessions":[{"display":":37.0","authority":"/home/YOU/.Xauthority"}]}`. The engine shares each X desktop as one canvas, not a separate feed per XRandR monitor. The plugin currently exposes X11 on Linux, not Wayland. On Mac/Windows approve with `{"shareDesktop":true}` for the main display; optionally add `"outputs":["..."]` with explicit upstream output IDs (CGDirectDisplayID / Windows device name). No automatic physical-display discovery on those platforms yet. Optional `engine` is the absolute path of a trusted relay-engine binary. Defaults are upstream's per-user engine/0.2.0 directory or ~/.local/share/paseo-screen-relay. Screen sharing of office machines requires authorization; the local setup command is not exposed as a remote agent tool.
 
 **Troubleshoot.** No JS screenshot fallback by design. If you see “WebCodecs unavailable” or “codec unsupported”, the embedded viewer cannot decode H.264 on that client. Server logs: `paseo plugin logs paseo-screen-relay` (use `paseo-remote-desktop` for the original installation ID). Stop a view by leaving the viewer, or disable the plugin to stop all views. Editing the allowlist does not terminate existing streams.
 

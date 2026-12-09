@@ -1,4 +1,4 @@
-// Local, interactive only. Never called from a build, activation hook or RPC.
+// Local host setup, interactive by default. Never called from a build, activation hook or RPC.
 import { spawnSync } from "node:child_process";
 import {
   access,
@@ -132,14 +132,19 @@ export async function checkX11(env) {
     );
 }
 async function main() {
-  if (process.argv.length > 2)
-    throw Error(
-      "Usage: node scripts/setup-host.mjs (requires an existing desktop)",
-    );
-  if (!process.stdin.isTTY || !process.stdout.isTTY || process.getuid?.() === 0)
+  const args = process.argv.slice(2);
+  const nonInteractive = args.length === 1 && args[0] === "--non-interactive";
+  if (args.length && !nonInteractive)
+    throw Error("Usage: node scripts/setup-host.mjs [--non-interactive]");
+  if (process.getuid?.() === 0)
     throw Error(
       "Run directly in the signed-in desktop user’s terminal, as the Paseo daemon user, without sudo.",
     );
+  if (!nonInteractive && (!process.stdin.isTTY || !process.stdout.isTTY))
+    throw Error(
+      "Run in the desktop user’s terminal, or pass --non-interactive to authorize installation if needed and sharing under the current host policy.",
+    );
+  const stdio = nonInteractive ? ["ignore", "inherit", "inherit"] : "inherit";
   const before = await readConfig(configFile);
   const config = JSON.parse(before ?? "{}");
   const { next, backend, target, env, outputs } = plan(
@@ -157,6 +162,7 @@ async function main() {
     );
   if (!engine) {
     if (
+      !nonInteractive &&
       !(await confirm(
         "Run the bundled Screen Relay 0.2.0 installer? It may install system packages and build native code.",
       ))
@@ -170,8 +176,9 @@ async function main() {
         "--backend",
         backend,
         ...(backend === "x11" ? ["--desktop", "none"] : []),
+        ...(nonInteractive ? ["--yes"] : []),
       ],
-      { stdio: "inherit" },
+      { stdio },
     );
     if (install.status !== 0)
       throw (
@@ -190,6 +197,7 @@ async function main() {
     `Engine: ${engine}\nHost configuration: ${configFile}\nDesktop: ${target}\nAccess for connected Paseo users: ${next.allowInput ? "VIEW AND CONTROL (existing host setting)" : "view only"}.`,
   );
   if (
+    !nonInteractive &&
     !(await confirm(
       "Check capture locally and authorize sharing the desktop listed above?",
     ))
@@ -204,7 +212,7 @@ async function main() {
         ...(output ? ["--output", output] : []),
         "--check",
       ],
-      { env, cwd: dirname(engine), stdio: "inherit", timeout: 60000 },
+      { env, cwd: dirname(engine), stdio, timeout: 60000 },
     );
     if (check.status !== 0)
       throw Error(
