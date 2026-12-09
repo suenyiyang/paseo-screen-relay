@@ -4,7 +4,7 @@ Pick **Remote Desktop → host → display**. The screen runs on phone and deskt
 
 ## Try without exposing a desktop
 
-On each intended daemon: Paseo daemon and app 0.20.2+, Node 22.18+/24 for development. FFmpeg with lavfi/MJPEG for the demo and x11grab for Linux desktop capture; it must be on the **daemon's** PATH.
+On each intended daemon: Paseo daemon 0.20.2+, viewer app 0.20.0+ (0.20.0 mobile playback pending device verification), Node 22.18+/24 for development. FFmpeg with lavfi/MJPEG for the demo and x11grab for Linux desktop capture; it must be on the **daemon's** PATH.
 
 1. In this checkout run `npm ci && npm run typecheck && npm test`.
 2. With trusted plugins enabled, run `paseo plugin install "$PWD"`. Reload after edits with `paseo plugin reload paseo-remote-desktop`.

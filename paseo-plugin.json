@@ -3,6 +3,7 @@
   "name": "Remote Desktop",
   "description": "Live, host-approved desktop displays over the existing Paseo connection.",
   "requirements": {
-    "paseo": ">=0.20.2"
+    "paseo": ">=0.20.2",
+    "app": ">=0.20.0"
   }
 }
