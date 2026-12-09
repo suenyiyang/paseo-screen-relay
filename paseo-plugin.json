@@ -1,0 +1,8 @@
+{
+  "id": "paseo-remote-desktop",
+  "name": "Remote Desktop",
+  "description": "Live, host-approved desktop displays over the existing Paseo connection.",
+  "requirements": {
+    "paseo": ">=0.20.2"
+  }
+}
