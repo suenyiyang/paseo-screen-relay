@@ -45,10 +45,17 @@ export async function watch(
   signal: AbortSignal,
   push: (v: Uint8Array | { lease: string }) => Promise<void>,
   control = false,
+  preview = false,
 ) {
+  if (preview && control) throw Error("Previews are read-only");
   const { engine, sources, allowInput } = await host();
   const s = sources.find((s) => s.id === id);
   if (!s) throw Error("Display not shared");
+  // Background previews must not occupy the last interactive slot. Wait for
+  // retiring streams when the user changes page or switches layouts.
+  while (preview && !signal.aborted && count >= 3) {
+    await delay(250);
+  }
   if (signal.aborted) return;
   if (count >= 4) throw Error("Too many active viewers");
   if (control && !allowInput) throw Error("Host does not allow remote input");
@@ -94,7 +101,17 @@ export async function watch(
         "--viewer-dir",
         assets,
         "--fps",
-        "30",
+        preview ? "10" : "30", // Screen Relay 0.2.0 accepts 10–240 fps.
+        ...(preview
+          ? [
+              "--bitrate-min",
+              "250000",
+              "--bitrate-start",
+              "500000",
+              "--bitrate-max",
+              "1000000",
+            ]
+          : []),
         "--mic",
         "off",
         "--audio-output",
@@ -173,7 +190,7 @@ export async function watch(
     stop();
     signal.removeEventListener("abort", stop);
     if (control) controllers.delete(id);
-    if (dir) await rm(dir, { recursive: true, force: true });
     count--;
+    if (dir) await rm(dir, { recursive: true, force: true });
   }
 }

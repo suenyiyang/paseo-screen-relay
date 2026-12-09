@@ -12,6 +12,7 @@ export const stream = defineSubscription({
   input: z.object({
     id: z.string().max(128),
     control: z.boolean().default(false),
+    preview: z.boolean().default(false),
   }),
   event: z.union([
     z.instanceof(Uint8Array),

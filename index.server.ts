@@ -11,8 +11,8 @@ export default function contribute(server: PluginServerContext) {
       canControl: allowInput,
     }));
   });
-  server.handle(stream, ({ id, control }, { signal, push }) =>
-    watch(id, signal, push, control),
+  server.handle(stream, ({ id, control, preview }, { signal, push }) =>
+    watch(id, signal, push, control, preview),
   );
   server.handle(ack, ({ lease, packet }) => acknowledge(lease, packet));
   server.handle(batch, ({ lease, packets }) =>
