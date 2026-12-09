@@ -1,5 +1,5 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
-import { catalog, stream, ack } from "./shared/desktop";
+import { catalog, stream, ack, batch } from "./shared/desktop";
 import { watch, acknowledge } from "./server/watch";
 import { host } from "./server/host";
 export default function contribute(server: PluginServerContext) {
@@ -15,5 +15,8 @@ export default function contribute(server: PluginServerContext) {
     watch(id, signal, push, control),
   );
   server.handle(ack, ({ lease, packet }) => acknowledge(lease, packet));
+  server.handle(batch, ({ lease, packets }) =>
+    packets.every((p) => acknowledge(lease, p)),
+  );
   return () => {};
 }

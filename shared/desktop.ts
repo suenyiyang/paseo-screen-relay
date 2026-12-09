@@ -18,11 +18,20 @@ export const stream = defineSubscription({
     z.object({ lease: z.string().uuid() }),
   ]),
 });
+const packet = z.array(z.number().int().min(0).max(255)).min(20).max(36);
+export const batch = defineRpc({
+  name: "relay.batch",
+  input: z.object({
+    lease: z.string().uuid(),
+    packets: z.array(packet).min(1).max(32),
+  }),
+  output: z.boolean(),
+});
 export const ack = defineRpc({
   name: "relay.ack",
   input: z.object({
     lease: z.string().uuid(),
-    packet: z.array(z.number().int().min(0).max(255)).min(20).max(36),
+    packet,
   }),
   output: z.boolean(),
 });

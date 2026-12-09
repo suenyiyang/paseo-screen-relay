@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, useEffect } from "react";
 import { View, Text, Pressable, ScrollView } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -7,8 +7,9 @@ import {
   type PluginScreenProps,
 } from "@getpaseo/plugin/client";
 import { HtmlFrame, type HtmlFrameHandle } from "@getpaseo/plugin/client/ui";
-import { catalog, stream, ack } from "../shared/desktop";
+import { catalog, stream, batch } from "../shared/desktop";
 import { html } from "./viewer.generated";
+import { relayQueue } from "./relay-queue";
 import { base64 } from "./base64";
 // Mode is selected before connecting; leave the view to relinquish it.
 const controlPage = html
@@ -36,20 +37,20 @@ function Pipe({
   id,
   control,
   frame,
-  lease,
+  onLease,
   failed,
 }: {
   id: string;
   control: boolean;
   frame: React.RefObject<HtmlFrameHandle | null>;
-  lease: React.RefObject<string>;
+  onLease: (lease: string) => void;
   failed: (s: string) => void;
 }) {
   const s = useSubscription(stream, { id, control }, (v) => {
     if (v instanceof Uint8Array)
       frame.current?.postMessage({ bytes: base64(v) });
     else {
-      lease.current = v.lease;
+      onLease(v.lease);
       frame.current?.postMessage("open");
     }
   });
@@ -71,9 +72,14 @@ function Viewer({
   color: string;
 }) {
   const frame = useRef<HtmlFrameHandle>(null),
-    lease = useRef(""),
-    send = useRpc(ack),
-    tail = useRef(Promise.resolve());
+    send = useRpc(batch),
+    queue = useRef<ReturnType<typeof relayQueue> | null>(null);
+  useEffect(
+    () => () => {
+      queue.current?.close();
+    },
+    [],
+  );
   const [connected, set] = useState(false),
     [err, fail] = useState("");
   return (
@@ -93,7 +99,13 @@ function Viewer({
           id={id}
           control={control}
           frame={frame}
-          lease={lease}
+          onLease={(lease) => {
+            queue.current?.close();
+            queue.current = relayQueue(
+              (packets) => send({ lease, packets }),
+              fail,
+            );
+          }}
           failed={fail}
         />
       )}
@@ -106,22 +118,16 @@ function Viewer({
         onMessage={(m) => {
           if (m === "connect") set(true);
           else if (m === "disconnect") {
-            lease.current = "";
+            queue.current?.close();
+            queue.current = null;
             set(false);
           } else if (
             m &&
             typeof m === "object" &&
             "ack" in m &&
-            Array.isArray(m.ack) &&
-            lease.current
+            Array.isArray(m.ack)
           ) {
-            const payload = { lease: lease.current, packet: m.ack as number[] };
-            tail.current = tail.current
-              .then(async () => {
-                if (lease.current === payload.lease && !(await send(payload)))
-                  throw Error("Stream expired");
-              })
-              .catch((e) => fail(String(e)));
+            queue.current?.enqueue(m.ack as number[]);
           }
         }}
       />
