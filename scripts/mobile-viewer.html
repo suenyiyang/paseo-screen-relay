@@ -1,0 +1,70 @@
+<style>
+  #stage {
+    touch-action: none;
+  }
+  #mobile-tools {
+    position: fixed;
+    z-index: 3;
+    bottom: max(6px, env(safe-area-inset-bottom));
+    left: 50%;
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: 96vw;
+    text-align: center;
+  }
+  #mobile-tools .panel {
+    justify-content: center;
+    flex-wrap: wrap;
+  }
+  #mobile-tools button {
+    min-height: 38px;
+  }
+  #mobile-tools input {
+    font-size: 16px;
+    width: min(11em, 70vw);
+  }
+  #mobile-pointer {
+    position: fixed;
+    pointer-events: none;
+    z-index: 2;
+    color: white;
+    text-shadow: 0 0 3px black;
+    font-size: 21px;
+    line-height: 1;
+  }
+</style>
+<span id="mobile-pointer" hidden aria-hidden="true">↖</span>
+<div id="mobile-tools" hidden>
+  <form class="panel" id="mobile-compose" hidden>
+    <input
+      aria-label="Text to send to remote desktop"
+      placeholder="Type a short message"
+      maxlength="96"
+      autocomplete="off"
+    />
+    <button>Send text</button
+    ><button type="button" data-key="Backspace">⌫</button
+    ><button type="button" data-key="Enter">Enter ↵</button>
+  </form>
+  <div class="panel">
+    <button
+      type="button"
+      id="mobile-mode"
+      aria-label="Trackpad mode"
+      aria-pressed="false"
+    >
+      Touch
+    </button>
+    <button
+      type="button"
+      id="mobile-keyboard"
+      aria-expanded="false"
+      aria-controls="mobile-compose"
+    >
+      Keyboard
+    </button>
+    <button type="button" id="mobile-fit" aria-label="Reset zoom" hidden>
+      Fit
+    </button>
+  </div>
+</div>

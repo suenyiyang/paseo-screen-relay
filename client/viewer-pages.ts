@@ -1,10 +1,13 @@
-import { html } from "./viewer.generated.ts";
+import { html, mobile } from "./viewer.generated.ts";
 
 // The outer UI owns mode changes: each change gets a new frame and daemon lease.
-export const watchPage = html.replace(
+const basePage = html.replace(
   "</head>",
   '<style>[data-action="control"]{display:none!important}</style></head>',
 );
+export const watchPage = basePage
+  .replace('<main id="stage">', () => mobile.markup + '<main id="stage">')
+  .replace(mobile.hook, () => mobile.hook + "\n" + mobile.script);
 export const controlPage = watchPage.replace(
   "#scope=watch&transport=ws",
   "#scope=control&transport=ws",
@@ -12,7 +15,7 @@ export const controlPage = watchPage.replace(
 
 // Pace only the pinned viewer's presenter. Keep its decoder and ACK path:
 // at each tick it draws the newest due frame and acknowledges superseded ones.
-export const previewPage = watchPage
+export const previewPage = basePage
   .replace("<body>", "<body inert>")
   .replace(
     "</head>",

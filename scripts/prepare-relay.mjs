@@ -35,9 +35,21 @@ const html = page.replace(
     js.replace(/<\/script/gi, "<\\/script") +
     "\n}</script>",
 );
+const mobileScript = readFileSync(
+  new URL("mobile-viewer.js", import.meta.url),
+  "utf8",
+);
+const mobileMarkup = readFileSync(
+  new URL("mobile-viewer.html", import.meta.url),
+  "utf8",
+);
+// A single reviewed hook into the pinned viewer's input/geometry helpers.
+const mobileHook = "  watchDpr();";
+if (js.split(mobileHook).length !== 2)
+  throw Error("Unexpected viewer initialization");
 writeFileSync(
   new URL("../client/viewer.generated.ts", import.meta.url),
   "// Generated from the pinned Apache-2.0 screen-relay viewer. Do not edit.\nexport const html = " +
     JSON.stringify(html) +
-    ";\n",
+    `;\nexport const mobile = ${JSON.stringify({ hook: mobileHook, script: mobileScript, markup: mobileMarkup })};\n`,
 );
