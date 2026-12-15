@@ -14,7 +14,7 @@ export const catalog = defineRpc({
 });
 // No caller-supplied network destination or payload. Configure on an awake LAN peer.
 export const wakeInfo = defineRpc({
-  name: "relay.wakeInfo",
+  name: "relay.wake-info",
   input: z.object({}),
   output: z.string().nullable(),
 });

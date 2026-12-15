@@ -145,7 +145,7 @@ function Directory({ host, theme: { colors }, layout }: PluginScreenProps) {
   const info = useRpc(wakeInfo),
     sendWake = useRpc(wake);
   const peer = useQuery({
-    queryKey: ["relay.wakeInfo", host.id],
+    queryKey: [wakeInfo.name, host.id],
     queryFn: () => info({}),
     retry: false,
   });
