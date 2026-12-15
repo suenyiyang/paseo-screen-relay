@@ -9,6 +9,7 @@ import { host, assets } from "./host.ts";
 const peers = new Map<string, { ws: WebSocket; control: boolean }>();
 const controllers = new Set<string>();
 let count = 0;
+let virtualBusy = false;
 export function acknowledge(lease: string, packet: number[]) {
   const peer = peers.get(lease),
     ws = peer?.ws,
@@ -48,6 +49,8 @@ export async function watch(
   preview = false,
 ) {
   if (preview && control) throw Error("Previews are read-only");
+  const virtual = id === "mac-virtual";
+  if (virtual && preview) throw Error("Virtual desktops do not offer previews");
   const { engine, sources, allowInput } = await host();
   const s = sources.find((s) => s.id === id);
   if (!s) throw Error("Display not shared");
@@ -63,12 +66,15 @@ export async function watch(
     throw Error(
       "Another viewer controls this display. Stop that session first.",
     );
+  if (virtual && virtualBusy) throw Error("Virtual desktop already in use");
+  if (virtual) virtualBusy = true;
   if (control) controllers.add(id);
   count++;
   const lease = randomUUID();
   let dir = "",
     child: ReturnType<typeof spawn> | undefined,
     ws: WebSocket | undefined;
+  let guardianClosed: Promise<void> | undefined;
   let ended = false,
     reason = "";
   const stop = () => {
@@ -91,9 +97,9 @@ export async function watch(
       [
         join(assets, "engine-guardian.cjs"),
         engine,
+        ...s.extra,
         "--backend",
         s.backend,
-        ...s.extra,
         "--bind",
         "127.0.0.1",
         "--port",
@@ -126,6 +132,10 @@ export async function watch(
         windowsHide: true,
       },
     );
+    if (virtual)
+      guardianClosed = new Promise((resolve) =>
+        child!.once("close", () => resolve()),
+      );
     child.stderr?.on("data", (b) => {
       reason = (reason + String(b)).slice(-360);
     });
@@ -184,11 +194,19 @@ export async function watch(
       socket.onclose = (e) =>
         signal.aborted
           ? resolve()
-          : reject(Error("Screen Relay closed: " + e.code + " " + e.reason));
+          : reject(
+              Error(
+                "Screen Relay closed: " + e.code + " " + (reason || e.reason),
+              ),
+            );
     });
   } finally {
     stop();
     signal.removeEventListener("abort", stop);
+    if (virtual) {
+      await guardianClosed;
+      virtualBusy = false;
+    }
     if (control) controllers.delete(id);
     count--;
     if (dir) await rm(dir, { recursive: true, force: true });

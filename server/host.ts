@@ -25,7 +25,13 @@ export async function host() {
       "Screen Relay native engine missing. Run the host setup wizard on the capture machine.",
     );
   await access(join(assets, "viewer.js"));
-  const sources =
+  const sources: {
+    id: string;
+    label: string;
+    backend: string;
+    env: NodeJS.ProcessEnv;
+    extra: string[];
+  }[] =
     process.platform === "linux"
       ? c.sessions.map((s) => ({
           id: s.display,
@@ -47,5 +53,13 @@ export async function host() {
             extra: o ? ["--output", o] : [],
           }))
         : [];
+  if (process.platform === "darwin" && c.macVirtualDisplay)
+    sources.push({
+      id: "mac-virtual",
+      label: "虚拟桌面（实验性）",
+      backend: "macos",
+      env: process.env,
+      extra: ["--paseo-virtual"],
+    });
   return { engine, sources, allowInput: c.allowInput };
 }

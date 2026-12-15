@@ -165,7 +165,9 @@ function Directory({ host, theme: { colors }, layout }: PluginScreenProps) {
   const pageCount = Math.max(1, Math.ceil(sources.length / 3));
   const page = Math.min(pageIndex, pageCount - 1);
   const visibleSources = sources.slice(page * 3, page * 3 + 3);
-  const anyExpanded = sources.some((s) => !hiddenPreviews.has(s.id));
+  const anyExpanded = sources.some(
+    (s) => s.canPreview !== false && !hiddenPreviews.has(s.id),
+  );
   const toggleAll = () =>
     setHiddenPreviews(new Set(anyExpanded ? sources.map((s) => s.id) : []));
   const togglePreview = (id: string) =>
@@ -198,7 +200,12 @@ function Directory({ host, theme: { colors }, layout }: PluginScreenProps) {
       />
     </View>
   );
-  const tile = (s: Display) => <Preview source={s} colors={colors} />;
+  const tile = (s: Display) =>
+    s.canPreview === false ? (
+      <Text style={muted}>连接时创建 · 无预览</Text>
+    ) : (
+      <Preview source={s} colors={colors} />
+    );
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface0 }}>
       {session ? (
@@ -328,7 +335,8 @@ function Directory({ host, theme: { colors }, layout }: PluginScreenProps) {
                     ))}
                   </View>
                   {visibleSources.map((s) => {
-                    const expanded = !hiddenPreviews.has(s.id);
+                    const expanded =
+                      s.canPreview !== false && !hiddenPreviews.has(s.id);
                     const thumbnail = expanded && (
                       <View style={styles.thumbnail}>{tile(s)}</View>
                     );
@@ -341,12 +349,16 @@ function Directory({ host, theme: { colors }, layout }: PluginScreenProps) {
                         }}
                       >
                         <View style={styles.row}>
-                          <PreviewToggle
-                            expanded={expanded}
-                            label={`${expanded ? "折叠" : "展开"} ${s.label} 的预览`}
-                            color={colors.foregroundMuted}
-                            onPress={() => togglePreview(s.id)}
-                          />
+                          {s.canPreview === false ? (
+                            <View style={styles.disclosure} />
+                          ) : (
+                            <PreviewToggle
+                              expanded={expanded}
+                              label={`${expanded ? "折叠" : "展开"} ${s.label} 的预览`}
+                              color={colors.foregroundMuted}
+                              onPress={() => togglePreview(s.id)}
+                            />
+                          )}
                           <View style={tableCols[0]}>
                             <Text style={[styles.name, ink]}>{host.label}</Text>
                             {narrow && <Text style={muted}>{s.label}</Text>}

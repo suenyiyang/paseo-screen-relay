@@ -1,0 +1,99 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { spawn } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  mkdtemp,
+  copyFile,
+  writeFile,
+  readFile,
+  rm,
+  access,
+} from "node:fs/promises";
+import { setTimeout as delay } from "node:timers/promises";
+import { configSchema } from "../server/config.ts";
+import { watch } from "../server/watch.ts";
+
+test("virtual-only approval does not share the main screen or permit input", () => {
+  assert.equal(configSchema.parse({}).macVirtualDisplay, false);
+  const c = configSchema.parse({ macVirtualDisplay: true });
+  assert.equal(c.shareDesktop, false);
+  assert.equal(c.allowInput, false);
+});
+test("even a direct virtual preview request is refused before provisioning", async () => {
+  await assert.rejects(
+    watch(
+      "mac-virtual",
+      new AbortController().signal,
+      async () => {},
+      false,
+      true,
+    ),
+    /do not offer previews/,
+  );
+});
+
+for (const scenario of ["invalid", "missing", "owner lost", "disconnect"]) {
+  test(
+    `guardian: ${scenario}`,
+    { skip: process.platform === "win32", timeout: 10000 },
+    async (t) => {
+      const dir = await mkdtemp(join(tmpdir(), "virtual-test-"));
+      t.after(() => rm(dir, { recursive: true, force: true }));
+      await copyFile(
+        new URL("../scripts/engine-guardian.cjs", import.meta.url),
+        join(dir, "guardian.cjs"),
+      );
+      const script = async (name, body) =>
+        writeFile(join(dir, name), "#!/usr/bin/env node\n" + body, {
+          mode: 0o700,
+        });
+      if (scenario !== "missing")
+        await script(
+          "mac-virtual-display",
+          `require('node:fs').writeFileSync('owner',String(process.pid)); console.log(${scenario === "invalid" ? "'0'" : "'4294967000'"}); process.stdin.resume();`,
+        );
+      await script(
+        "engine",
+        `require('node:fs').writeFileSync('started',JSON.stringify([process.pid,...process.argv.slice(2)])); setInterval(()=>{},5000);`,
+      );
+      const guardian = spawn(
+        process.execPath,
+        [
+          "guardian.cjs",
+          join(dir, "engine"),
+          "--paseo-virtual",
+          "--backend",
+          "macos",
+        ],
+        { cwd: dir, stdio: ["pipe", "ignore", "pipe"] },
+      );
+      const exited = once(guardian, "exit");
+      t.after(() => guardian.stdin.destroy());
+      if (scenario === "missing" || scenario === "invalid") {
+        assert.notEqual((await exited)[0], 0);
+        await assert.rejects(access(join(dir, "started")), { code: "ENOENT" });
+        return;
+      }
+      let started;
+      for (let i = 0; i < 150 && !started; i++) {
+        try {
+          started = JSON.parse(await readFile(join(dir, "started"), "utf8"));
+        } catch {
+          await delay(20);
+        }
+      }
+      assert.ok(started, "engine started");
+      const [pid, ...args] = started;
+      assert.deepEqual(args, ["--backend", "macos", "--output", "4294967000"]);
+      const owner = Number(await readFile(join(dir, "owner"), "utf8"));
+      if (scenario === "disconnect") guardian.stdin.end();
+      else process.kill(owner, "SIGTERM");
+      assert.equal((await exited)[0], scenario === "disconnect" ? 0 : 1);
+      assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
+      assert.throws(() => process.kill(owner, 0), { code: "ESRCH" });
+    },
+  );
+}

@@ -9,6 +9,7 @@ export default function contribute(server: PluginServerContext) {
       id,
       label,
       canControl: allowInput,
+      canPreview: id !== "mac-virtual",
     }));
   });
   server.handle(stream, ({ id, control, preview }, { signal, push }) =>

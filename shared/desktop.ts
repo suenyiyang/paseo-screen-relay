@@ -4,7 +4,12 @@ export const catalog = defineRpc({
   name: "relay.sources",
   input: z.object({}),
   output: z.array(
-    z.object({ id: z.string(), label: z.string(), canControl: z.boolean() }),
+    z.object({
+      id: z.string(),
+      label: z.string(),
+      canControl: z.boolean(),
+      canPreview: z.boolean().optional(),
+    }),
   ),
 });
 export const stream = defineSubscription({
