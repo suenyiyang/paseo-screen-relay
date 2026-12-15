@@ -144,9 +144,18 @@ export async function watch(
       reason = e.message;
       stop();
     });
-    child.on("exit", stop);
-    let up = false;
-    for (let i = 0; i < 80 && !ended; i++) {
+    // 'close' follows the final stderr data; 'exit' can precede it.
+    child.on("close", (code, sig) => {
+      if (!reason.trim()) reason = `Guardian exited (${sig || `code ${code}`})`;
+      stop();
+    });
+    let up = false,
+      lastProbe = "no response";
+    // Managed startup is sequential: helper readiness (up to 12s), then
+    // native permission checks / ScreenCaptureKit startup, then the listener.
+    const budget = managed ? 45000 : 15000;
+    const deadline = Date.now() + budget;
+    while (!ended && Date.now() < deadline) {
       try {
         const r = await fetch("http://" + url + "/capabilities", {
           redirect: "error",
@@ -155,15 +164,28 @@ export async function watch(
             AbortSignal as unknown as { timeout(ms: number): AbortSignal }
           ).timeout(500),
         });
+        lastProbe = `HTTP ${r.status}`;
         if (r.ok) {
           up = true;
           break;
         }
-      } catch {}
+      } catch (e) {
+        lastProbe =
+          (e as { cause?: { code?: string } }).cause?.code || "no response";
+      }
       await delay(100);
     }
     if (signal.aborted) return;
-    if (!up || ended) throw Error("Screen Relay did not start: " + reason);
+    if (!up || ended) {
+      const detail = [
+        ended ? "launcher stopped" : `timeout after ${budget / 1000}s`,
+        lastProbe,
+        reason.trim(),
+      ]
+        .filter(Boolean)
+        .join("; ");
+      throw Error("Screen Relay did not start: " + detail);
+    }
     const socket = new WebSocket(
       "ws://" + url + (control ? "/stream" : "/stream?view=1"),
       ["nsl1", "bearer." + token],

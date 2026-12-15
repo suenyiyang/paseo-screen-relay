@@ -29,6 +29,8 @@ function finish() {
   } else process.exit(status);
 }
 function launch(extra) {
+  if (curtain || virtual)
+    console.error(`${kind} ready; starting native engine`);
   child = spawn(
     curtain ? join(__dirname, "mac-curtain-engine") : engine,
     [...args, ...extra],
@@ -44,8 +46,12 @@ function launch(extra) {
     console.error(e.message);
     status = 1;
   });
-  child.on("close", (code) => {
-    if (!stopping) status = code ?? 1;
+  child.on("close", (code, signal) => {
+    if (!stopping) {
+      status = code ?? 1;
+      if (status)
+        console.error(`Native engine exited (${signal || `code ${code}`})`);
+    }
     stopping = true;
     finish();
   });
@@ -58,6 +64,7 @@ if (!virtual && !curtain) launch([]);
 else {
   args.shift();
   const target = curtain ? args.shift() : undefined;
+  console.error(`Waiting for ${kind} helper`);
   owner = spawn(
     join(__dirname, curtain ? "mac-curtain" : "mac-virtual-display"),
     curtain ? [target, process.env.PASEO_CURTAIN_IMAGE || ""] : [],
