@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { type PluginScreenProps, useRpc } from "@getpaseo/plugin/client";
 import { Icon, ScrollView } from "@getpaseo/plugin/client/ui";
 import type { RpcOutput } from "@getpaseo/plugin";
-import { catalog } from "../shared/desktop";
+import { catalog, wake, wakeInfo } from "../shared/desktop";
 import { Viewer } from "./viewer";
 
 const blue = "#205EA6";
@@ -142,6 +142,14 @@ export function Desktop(props: PluginScreenProps) {
 }
 function Directory({ host, theme: { colors }, layout }: PluginScreenProps) {
   const rpc = useRpc(catalog);
+  const info = useRpc(wakeInfo),
+    sendWake = useRpc(wake);
+  const peer = useQuery({
+    queryKey: ["relay.wakeInfo", host.id],
+    queryFn: () => info({}),
+    retry: false,
+  });
+  const [wakeMessage, setWakeMessage] = useState("");
   const query = useQuery({
     queryKey: ["relay.sources", host.id],
     queryFn: () => rpc({}),
@@ -202,7 +210,7 @@ function Directory({ host, theme: { colors }, layout }: PluginScreenProps) {
   );
   const tile = (s: Display) =>
     s.canPreview === false ? (
-      <Text style={muted}>连接时创建 · 无预览</Text>
+      <Text style={muted}>手动连接 · 无预览</Text>
     ) : (
       <Preview source={s} colors={colors} />
     );
@@ -276,6 +284,25 @@ function Directory({ host, theme: { colors }, layout }: PluginScreenProps) {
                 />
               </View>
             </View>
+            {peer.data && (
+              <View style={styles.tools}>
+                <Button
+                  colors={colors}
+                  label={`唤醒 ${peer.data}`}
+                  onPress={async () => {
+                    try {
+                      await sendWake({});
+                      setWakeMessage(
+                        "已发送局域网唤醒包，请稍后连接目标主机。",
+                      );
+                    } catch (e) {
+                      setWakeMessage(String(e));
+                    }
+                  }}
+                />
+                <Text style={muted}>{wakeMessage}</Text>
+              </View>
+            )}
             {query.isPending ? (
               <Text style={muted}>正在查找共享桌面…</Text>
             ) : (

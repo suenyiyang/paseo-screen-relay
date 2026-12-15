@@ -18,6 +18,29 @@ node scripts/setup-host.mjs
 
 Run the wizard as yourself, **not** `sudo node ...`. It offers the bundled Screen Relay 0.2.0 installer if needed. Review upstream's package/build prompts; enter passwords only at the operating system prompt. The wizard names the desktop and whether existing host settings allow control. In interactive mode, configuration is saved only after you confirm sharing and the engine passes its local capture check. A fresh host is view-only. Rerunning preserves other displays and settings. Finish with **Remote Desktop → Refresh displays → View**; no plugin reload is required.
 
+### Experimental macOS privacy curtain (physical display)
+
+For an **awake, signed-in, unlocked** Mac with an active physical display, use a local opaque curtain instead of creating a virtual screen. First stop all sessions and disable the previous plugin. In the updated checkout on the capture Mac (Node 22.18+/24, Xcode Command Line Tools and normal upstream macOS engine build dependencies), run:
+
+```sh
+npm ci
+node scripts/prepare-relay.mjs
+node scripts/build-mac-curtain.mjs
+paseo plugin install "$PWD"
+```
+
+The build compiles a separate engine from the pinned Screen Relay source and a small AppKit helper. It doesn't modify the upstream engine or install a login agent. Merge these fields into `~/.config/paseo-remote-desktop/config.json`, then enable/reload and refresh the directory:
+
+```json
+{"shareDesktop": true, "macVirtualDisplay": false, "macCurtain": {"preset": "ocean"}}
+```
+
+Choose `ocean`, `night` or `black`, or set `macCurtain.image` to an **absolute local image path** (for example `/Users/me/Pictures/away.png`). The image is scaled to fit on an opaque background. An unreadable image fails the session. `allowInput` remains a separate opt-in. Curtain mode replaces ordinary macOS streams, disables previews and uses a single session. All active screens get click-through windows; the private capture engine requires the curtain helper and excludes its application from the selected display stream. Closing the session removes the curtain. Stop from the phone, or try Control–Option–Escape on the Mac (global shortcut requires OS permission). Reload after changing sharing policy; existing streams do not adopt config changes.
+
+**Verify before using sensitive content:** start with a harmless window on the main display; independently inspect every physical screen and the phone. Confirm the phone sees and can click that window, the physical screens show only the selected design, and Stop restores them. Test full-screen Spaces, lock/unlock, sleep and attaching/removing a screen. Lock, sleep or display reconfiguration ends the session; reconnect after macOS is ready. A window overlay is not a security boundary against system UI or local users, and when a session ends the real desktop is visible again.
+
+**Wake and login:** the helper requests display wake *after* it has placed the curtains. This does not wake an offline computer, reactivate a disconnected built-in panel, cover macOS loginwindow, or unlock FileVault. For system sleep, enable wake for network access on the Mac if supported. On a **separate, always-awake Paseo host on the same LAN**, install this plugin and configure `"wakeTarget":{"label":"My Mac","mac":"aa:bb:cc:dd:ee:ff"}` using the target network adapter's MAC address. Open that peer's Remote Desktop page and tap **唤醒 My Mac**, then switch to the target Mac and reconnect. The button sends one IPv4 LAN broadcast, not confirmation of wake; wired Ethernet is preferable and closed-lid/Wi-Fi wake is hardware and network dependent. The peer doesn't need capture permission for wake. For a locked Mac, authenticate through a supported, separately authorized macOS login path (e.g. Apple Screen Sharing if available in your setup), then connect here. No password capture, replay, auto-login, or changes to lid/power policy. A closed lid with no active physical display is not supported by this mode.
+
 ### Experimental macOS virtual desktop (no HDMI device)
 
 On the signed-in **capture Mac**, with a working Screen Relay engine, its usual permissions, and Xcode Command Line Tools, run `sh scripts/build-mac-virtual.sh` from the updated plugin directory as the daemon user. It compiles a small CoreGraphics helper locally; it does not enable sharing. For a path checkout, run `node scripts/prepare-relay.mjs` as well to install the matching guardian. Reload the updated plugin. Before enabling sharing, run `node scripts/check-mac-virtual.mjs`: this creates a temporary display and runs the engine's local `--check` against its explicit ID, without opening a viewer or editing config.

@@ -3,6 +3,8 @@ const { spawn } = require("node:child_process");
 const { join } = require("node:path");
 const [engine, ...args] = process.argv.slice(2);
 const virtual = args[0] === "--paseo-virtual";
+const curtain = args[0] === "--paseo-curtain";
+const kind = curtain ? "Privacy curtain" : "Virtual display";
 let owner,
   child,
   timer,
@@ -27,10 +29,17 @@ function finish() {
   } else process.exit(status);
 }
 function launch(extra) {
-  child = spawn(engine, [...args, ...extra], {
-    stdio: ["ignore", "ignore", "inherit"],
-    windowsHide: true,
-  });
+  child = spawn(
+    curtain ? join(__dirname, "mac-curtain-engine") : engine,
+    [...args, ...extra],
+    {
+      env: curtain
+        ? { ...process.env, PASEO_CURTAIN_PID: String(owner.pid) }
+        : process.env,
+      stdio: ["ignore", "ignore", "inherit"],
+      windowsHide: true,
+    },
+  );
   child.on("error", (e) => {
     console.error(e.message);
     status = 1;
@@ -45,21 +54,22 @@ process.on("SIGTERM", () => stop());
 process.on("SIGINT", () => stop());
 process.stdin.on("end", () => stop());
 process.stdin.resume();
-if (!virtual) launch([]);
+if (!virtual && !curtain) launch([]);
 else {
   args.shift();
-  owner = spawn(join(__dirname, "mac-virtual-display"), [], {
-    stdio: ["pipe", "pipe", "inherit"],
-  });
+  const target = curtain ? args.shift() : undefined;
+  owner = spawn(
+    join(__dirname, curtain ? "mac-curtain" : "mac-virtual-display"),
+    curtain ? [target, process.env.PASEO_CURTAIN_IMAGE || ""] : [],
+    {
+      stdio: ["pipe", "pipe", "inherit"],
+    },
+  );
   owner.once("error", (e) =>
-    stop(
-      "Virtual display helper unavailable (build it on the Mac): " + e.message,
-    ),
+    stop(kind + " helper unavailable (build it on the Mac): " + e.message),
   );
-  owner.once("exit", () =>
-    stop("Virtual display helper exited; stopping capture"),
-  );
-  timer = setTimeout(() => stop("Timed out creating virtual display"), 12000);
+  owner.once("exit", () => stop(kind + " helper exited; stopping capture"));
+  timer = setTimeout(() => stop("Timed out starting " + kind), 12000);
   let line = "";
   owner.stdout.on("data", (chunk) => {
     if (stopping) return;
@@ -72,6 +82,8 @@ else {
     )
       return stop("Invalid virtual display ID");
     if (!line.endsWith("\n")) return;
+    if (curtain && target !== "main" && target !== line.trimEnd())
+      return stop("Unexpected curtain display ID");
     clearTimeout(timer);
     launch(["--output", line.trimEnd()]);
   });

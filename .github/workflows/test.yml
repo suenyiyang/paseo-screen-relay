@@ -7,6 +7,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sh scripts/build-mac-virtual.sh
+      - uses: actions/setup-node@v4
+        with: {node-version: 24}
+      - run: npm ci --ignore-scripts && brew install pkg-config x264 libwebsockets opus openssl@3 && node scripts/build-mac-curtain.mjs
   check:
     runs-on: ubuntu-latest
     steps:

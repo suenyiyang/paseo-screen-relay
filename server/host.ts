@@ -11,7 +11,10 @@ export async function host() {
   }
   const c = configSchema.parse(data);
   const win = process.platform === "win32";
-  const candidates = engineCandidates(c.engine);
+  const curtain = process.platform === "darwin" && c.macCurtain;
+  const candidates = curtain
+    ? [join(assets, "mac-curtain-engine")]
+    : engineCandidates(c.engine);
   let engine = "";
   for (const p of candidates) {
     try {
@@ -22,7 +25,9 @@ export async function host() {
   }
   if (!engine)
     throw Error(
-      "Screen Relay native engine missing. Run the host setup wizard on the capture machine.",
+      curtain
+        ? "Build the privacy curtain locally: node scripts/build-mac-curtain.mjs"
+        : "Screen Relay native engine missing. Run the host setup wizard on the capture machine.",
     );
   await access(join(assets, "viewer.js"));
   const sources: {
@@ -46,14 +51,26 @@ export async function host() {
         }))
       : (win || process.platform === "darwin") && c.shareDesktop
         ? (c.outputs.length ? c.outputs : [""]).map((o, i) => ({
-            id: String(i),
-            label: o || "Main display",
+            id: curtain ? `curtain-${i}` : String(i),
+            label:
+              (o || "Main display") +
+              (curtain ? " · 实体屏隐私蒙层（实验性）" : ""),
             backend: win ? "windows" : "macos",
-            env: process.env,
-            extra: o ? ["--output", o] : [],
+            env: curtain
+              ? {
+                  ...process.env,
+                  PASEO_CURTAIN_PRESET: curtain.preset,
+                  PASEO_CURTAIN_IMAGE: curtain.image || "",
+                }
+              : process.env,
+            extra: curtain
+              ? ["--paseo-curtain", o || "main"]
+              : o
+                ? ["--output", o]
+                : [],
           }))
         : [];
-  if (process.platform === "darwin" && c.macVirtualDisplay)
+  if (process.platform === "darwin" && c.macVirtualDisplay && !curtain)
     sources.push({
       id: "mac-virtual",
       label: "虚拟桌面（实验性）",

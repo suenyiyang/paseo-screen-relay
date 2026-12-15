@@ -9,7 +9,7 @@ import { host, assets } from "./host.ts";
 const peers = new Map<string, { ws: WebSocket; control: boolean }>();
 const controllers = new Set<string>();
 let count = 0;
-let virtualBusy = false;
+let managedBusy = false;
 export function acknowledge(lease: string, packet: number[]) {
   const peer = peers.get(lease),
     ws = peer?.ws,
@@ -50,7 +50,8 @@ export async function watch(
 ) {
   if (preview && control) throw Error("Previews are read-only");
   const virtual = id === "mac-virtual";
-  if (virtual && preview) throw Error("Virtual desktops do not offer previews");
+  const managed = virtual || id.startsWith("curtain-");
+  if (managed && preview) throw Error("Virtual desktops do not offer previews");
   const { engine, sources, allowInput } = await host();
   const s = sources.find((s) => s.id === id);
   if (!s) throw Error("Display not shared");
@@ -66,8 +67,8 @@ export async function watch(
     throw Error(
       "Another viewer controls this display. Stop that session first.",
     );
-  if (virtual && virtualBusy) throw Error("Virtual desktop already in use");
-  if (virtual) virtualBusy = true;
+  if (managed && managedBusy) throw Error("Managed desktop already in use");
+  if (managed) managedBusy = true;
   if (control) controllers.add(id);
   count++;
   const lease = randomUUID();
@@ -132,7 +133,7 @@ export async function watch(
         windowsHide: true,
       },
     );
-    if (virtual)
+    if (managed)
       guardianClosed = new Promise((resolve) =>
         child!.once("close", () => resolve()),
       );
@@ -203,9 +204,9 @@ export async function watch(
   } finally {
     stop();
     signal.removeEventListener("abort", stop);
-    if (virtual) {
+    if (managed) {
       await guardianClosed;
-      virtualBusy = false;
+      managedBusy = false;
     }
     if (control) controllers.delete(id);
     count--;

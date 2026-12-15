@@ -20,6 +20,18 @@ export const configSchema = z.object({
     .max(16)
     .default([]),
   allowInput: z.boolean().default(false),
+  wakeTarget: z
+    .object({
+      label: z.string().min(1).max(80),
+      mac: z.string().regex(/^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$/i),
+    })
+    .optional(),
+  macCurtain: z
+    .object({
+      preset: z.enum(["night", "ocean", "black"]).default("night"),
+      image: z.string().refine(isAbsolute).optional(),
+    })
+    .optional(),
   macVirtualDisplay: z.boolean().default(false),
   shareDesktop: z.boolean().default(false),
   outputs: z.array(z.string().min(1).max(100)).max(16).default([]),
