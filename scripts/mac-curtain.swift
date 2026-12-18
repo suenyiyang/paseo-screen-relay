@@ -23,6 +23,16 @@ if CommandLine.arguments.dropFirst().elementsEqual(["--lock"]) {
     for _ in 0..<50 { usleep(100000); if !unlocked() { exit(0) } }
     fail("macOS did not confirm Lock Screen")
 }
+// Inventory only: no windows, display wake, capture, input or TCC prompt.
+if CommandLine.arguments.dropFirst().elementsEqual(["--list-displays"]) {
+    let records: [[String: String]] = NSScreen.screens.compactMap { screen in
+        guard let id = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value,
+              CGDisplayIsActive(id) != 0 else { return nil }
+        return ["id": String(id), "name": screen.localizedName]
+    }
+    guard let data = try? JSONSerialization.data(withJSONObject: records) else { fail("Cannot enumerate displays") }
+    FileHandle.standardOutput.write(data); exit(0)
+}
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 let args = Array(CommandLine.arguments.dropFirst())

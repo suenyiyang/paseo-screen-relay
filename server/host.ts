@@ -1,3 +1,6 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { z } from "zod";
 import { readFile, access } from "node:fs/promises";
 import { join } from "node:path";
 import { local, configFile, configSchema, engineCandidates } from "./config.ts";
@@ -40,6 +43,32 @@ export async function host() {
         : "Screen Relay native engine missing. Run the host setup wizard on the capture machine.",
     );
   await access(join(assets, "viewer.js"));
+  let displays = (c.outputs.length ? c.outputs : [""]).map((output) => ({
+    output,
+    name: output || "Main display",
+  }));
+  const discover =
+    process.platform === "darwin" &&
+    c.shareDesktop &&
+    c.macCurtain?.allDisplays;
+  if (discover) {
+    const { stdout } = await promisify(execFile)(
+      join(assets, "mac-curtain"),
+      ["--list-displays"],
+      { timeout: 5000, maxBuffer: 65536 },
+    );
+    const screens = z
+      .array(
+        z.object({
+          id: z.string().regex(/^[1-9][0-9]{0,9}$/),
+          name: z.string(),
+        }),
+      )
+      .parse(JSON.parse(stdout));
+    displays = screens
+      .filter((s) => !c.outputs.length || c.outputs.includes(s.id))
+      .map((s) => ({ output: s.id, name: `${s.name} (${s.id})` }));
+  }
   const sources: {
     id: string;
     label: string;
@@ -60,11 +89,13 @@ export async function host() {
           extra: [] as string[],
         }))
       : (win || process.platform === "darwin") && c.shareDesktop
-        ? (c.outputs.length ? c.outputs : [""]).map((o, i) => ({
-            id: curtain ? `curtain-${i}` : String(i),
-            label:
-              (o || "Main display") +
-              (curtain ? " · 实体屏隐私蒙层（实验性）" : ""),
+        ? displays.map(({ output: o, name }, i) => ({
+            id: discover
+              ? `curtain-display-${o}`
+              : curtain
+                ? `curtain-${i}`
+                : String(i),
+            label: name + (curtain ? " · 实体屏隐私蒙层（实验性）" : ""),
             backend: win ? "windows" : "macos",
             env: curtain
               ? {

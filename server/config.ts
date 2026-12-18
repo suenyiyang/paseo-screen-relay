@@ -31,7 +31,9 @@ export const configSchema = z.object({
       mac: z.string().regex(/^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$/i),
     })
     .optional(),
-  macCurtain: curtainSchema.optional(),
+  macCurtain: curtainSchema
+    .extend({ allDisplays: z.boolean().default(false) })
+    .optional(),
   windowsCurtain: curtainSchema.optional(),
   macVirtualDisplay: z.boolean().default(false),
   shareDesktop: z.boolean().default(false),
