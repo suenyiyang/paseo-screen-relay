@@ -2,9 +2,7 @@
 const { spawn } = require("node:child_process");
 const { join } = require("node:path");
 const [engine, ...args] = process.argv.slice(2);
-const virtual = args[0] === "--paseo-virtual";
 const curtain = args[0] === "--paseo-curtain";
-const kind = curtain ? "Privacy curtain" : "Virtual display";
 const windows = process.platform === "win32";
 const curtainHelper = join(
   __dirname,
@@ -59,8 +57,7 @@ function release() {
   } else process.exit(status);
 }
 function launch(extra) {
-  if (curtain || virtual)
-    console.error(`${kind} ready; starting native engine`);
+  if (curtain) console.error("Privacy curtain ready; starting native engine");
   child = spawn(
     curtain && !windows ? join(__dirname, "mac-curtain-engine") : engine,
     [...args, ...extra],
@@ -93,29 +90,29 @@ process.stdin.on("data", (chunk) => {
 });
 process.stdin.on("end", () => stop());
 process.stdin.resume();
-if (!virtual && !curtain) launch([]);
+if (!curtain) launch([]);
 else {
   args.shift();
-  const target = curtain ? args.shift() : undefined;
-  console.error(`Waiting for ${kind} helper`);
+  const target = args.shift();
+  console.error("Waiting for privacy curtain helper");
   owner = spawn(
-    curtain ? curtainHelper : join(__dirname, "mac-virtual-display"),
-    curtain ? [target, process.env.PASEO_CURTAIN_IMAGE || ""] : [],
+    curtainHelper,
+    [target, process.env.PASEO_CURTAIN_IMAGE || ""],
     {
       stdio: ["pipe", "pipe", "inherit"],
       windowsHide: true,
     },
   );
   owner.once("error", (e) =>
-    stop(kind + " helper unavailable (rebuild on capture host): " + e.message),
+    stop("Privacy curtain helper unavailable (rebuild on capture host): " + e.message),
   );
-  owner.once("exit", () => stop(kind + " helper exited; stopping capture"));
-  timer = setTimeout(() => stop("Timed out starting " + kind), 12000);
+  owner.once("exit", () => stop("Privacy curtain helper exited; stopping capture"));
+  timer = setTimeout(() => stop("Timed out starting privacy curtain"), 12000);
   let line = "";
   owner.stdout.on("data", (chunk) => {
     if (stopping) return;
     line += chunk.toString("utf8");
-    if (windows && curtain) {
+    if (windows) {
       if (!child && "READY\n".startsWith(line)) {
         if (line === "READY\n") {
           clearTimeout(timer);
@@ -131,9 +128,9 @@ else {
       !/^[1-9][0-9]{0,9}\n?$/.test(line) ||
       Number(line) > 0xffffffff
     )
-      return stop("Invalid virtual display ID");
+      return stop("Invalid curtain display ID");
     if (!line.endsWith("\n")) return;
-    if (curtain && target !== "main" && target !== line.trimEnd())
+    if (target !== "main" && target !== line.trimEnd())
       return stop("Unexpected curtain display ID");
     clearTimeout(timer);
     launch(["--output", line.trimEnd()]);

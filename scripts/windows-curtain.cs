@@ -13,6 +13,8 @@ class Curtain : Form {
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
     [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr hwnd, int id, uint modifiers, uint key);
     [DllImport("user32.dll")] static extern bool LockWorkStation();
+    [DllImport("kernel32.dll")] static extern uint SetThreadExecutionState(uint flags);
+    const uint ES_CONTINUOUS = 0x80000000, ES_DISPLAY_REQUIRED = 2, ES_SYSTEM_REQUIRED = 1;
     [DllImport("user32.dll")] static extern IntPtr OpenInputDesktop(uint flags, bool inherit, uint access);
     [DllImport("user32.dll")] static extern bool CloseDesktop(IntPtr desktop);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern bool GetUserObjectInformation(IntPtr h, int index, System.Text.StringBuilder name, uint size, out uint needed);
@@ -85,7 +87,12 @@ class Curtain : Form {
             var timer = new System.Windows.Forms.Timer { Interval = 250 };
             timer.Tick += delegate { if (!OnUserDesktop() || forms.Any(f => !f.Visible || f.WindowState != FormWindowState.Normal)) Environment.Exit(1); }; timer.Start();
             new Thread(() => { while (Console.In.Read() != -1) {} Environment.Exit(0); }) { IsBackground = true }.Start();
-            Console.Write("READY\n"); Console.Out.Flush(); Application.Run(); return 0;
+            // Wake an idle panel only after covering all monitors. The request is
+            // owned by this UI thread; Windows releases it even on helper exit.
+            if (SetThreadExecutionState(ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED) == 0)
+                throw new Exception("Cannot request display wake for the private session");
+            try { Console.Write("READY\n"); Console.Out.Flush(); Application.Run(); return 0; }
+            finally { SetThreadExecutionState(ES_CONTINUOUS); }
         } catch (Exception e) { Console.Error.WriteLine(e.Message); return 1; }
     }
 }

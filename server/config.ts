@@ -37,7 +37,6 @@ export const configSchema = z.object({
     .extend({ allDisplays: z.boolean().default(false) })
     .optional(),
   windowsCurtain: curtainSchema.optional(),
-  macVirtualDisplay: z.boolean().default(false),
   shareDesktop: z.boolean().default(false),
   outputs: z.array(z.string().min(1).max(100)).max(16).default([]),
   engine: z.string().refine(isAbsolute).optional(),

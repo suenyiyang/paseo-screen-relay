@@ -95,7 +95,7 @@ export async function host() {
               : curtain
                 ? `curtain-${i}`
                 : String(i),
-            label: name + (curtain ? " · 实体屏隐私蒙层（实验性）" : ""),
+            label: name,
             backend: win ? "windows" : "macos",
             env: curtain
               ? {
@@ -114,13 +114,5 @@ export async function host() {
                 : [],
           }))
         : [];
-  if (process.platform === "darwin" && c.macVirtualDisplay && !curtain)
-    sources.push({
-      id: "mac-virtual",
-      label: "虚拟桌面（实验性）",
-      backend: "macos",
-      env: process.env,
-      extra: ["--paseo-virtual"],
-    });
   return { engine, sources, allowInput: c.allowInput, allowClipboard: c.allowClipboard };
 }

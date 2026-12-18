@@ -25,7 +25,7 @@ export default function contribute(server: PluginServerContext) {
       id,
       label,
       canControl: allowInput,
-      canPreview: id !== "mac-virtual" && !id.startsWith("curtain-"),
+      canPreview: !id.startsWith("curtain-"),
     }));
   });
   server.handle(stream, ({ id, control, preview }, { signal, push }) =>

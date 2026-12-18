@@ -6,21 +6,24 @@ import Darwin
 func fail(_ reason: String) -> Never {
     FileHandle.standardError.write(Data((reason + "\n").utf8)); exit(1)
 }
-func unlocked() -> Bool {
+// nil is NOT proof of lock (WindowServer unavailable, fast user switch, etc.).
+func consoleLockState() -> Bool? {
     guard let s = CGSessionCopyCurrentDictionary() as? [String: Any],
-          s["kCGSSessionOnConsoleKey"] as? Bool == true else { return false }
-    return s["CGSSessionScreenIsLocked"] as? Bool != true
+          let uid = s[kCGSessionUserIDKey as String] as? NSNumber,
+          uid.uint32Value == getuid(), s[kCGSessionOnConsoleKey as String] as? Bool == true else { return nil }
+    return s["CGSSessionScreenIsLocked"] as? Bool ?? false
 }
 // Use the system Lock Screen shortcut; never send authentication data. Confirm the
 // session state rather than assuming that posting the shortcut succeeded.
 if CommandLine.arguments.dropFirst().elementsEqual(["--lock"]) {
-    if !unlocked() { exit(0) }
+    guard let locked = consoleLockState() else { fail("Cannot confirm the capture user's console state") }
+    if locked { exit(0) }
     guard AXIsProcessTrusted(), let source = CGEventSource(stateID: .hidSystemState) else { fail("Grant Accessibility to the curtain helper for lock on disconnect") }
     for down in [true, false] {
         guard let e = CGEvent(keyboardEventSource: source, virtualKey: 12, keyDown: down) else { fail("Cannot request Lock Screen") }
         e.flags = [.maskControl, .maskCommand]; e.post(tap: .cghidEventTap)
     }
-    for _ in 0..<50 { usleep(100000); if !unlocked() { exit(0) } }
+    for _ in 0..<50 { usleep(100000); if consoleLockState() == true { exit(0) } }
     fail("macOS did not confirm Lock Screen")
 }
 // Inventory only: no windows, display wake, capture, input or TCC prompt.
@@ -45,12 +48,6 @@ func requestDisplayWake() throws {
 }
 // A locked console is still the same user's session. Let the native stream
 // attempt normal OS authentication; never fall back to unfiltered capture.
-func consoleLockState() -> Bool? {
-    guard let s = CGSessionCopyCurrentDictionary() as? [String: Any],
-          let uid = s[kCGSessionUserIDKey as String] as? NSNumber,
-          uid.uint32Value == getuid(), s[kCGSessionOnConsoleKey as String] as? Bool == true else { return nil }
-    return s["CGSSessionScreenIsLocked"] as? Bool ?? false
-}
 guard let initiallyLocked = consoleLockState() else { fail("No active console session for the capture user") }
 if initiallyLocked {
     do { try requestDisplayWake() } catch { fail("Cannot request display wake on the locked Mac: \(error)") }

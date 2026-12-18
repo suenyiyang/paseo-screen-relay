@@ -23,7 +23,7 @@ export async function accessClipboard(lease: string, text?: string) {
 }
 const controllers = new Set<string>();
 let count = 0;
-let managedBusy = false;
+let curtainBusy = false;
 export function acknowledge(lease: string, packet: number[]) {
   const peer = peers.get(lease),
     ws = peer?.ws,
@@ -65,9 +65,8 @@ export async function watch(
   preview = false,
 ) {
   if (preview && control) throw Error("Previews are read-only");
-  const virtual = id === "mac-virtual";
-  const managed = virtual || id.startsWith("curtain-");
-  if (managed && preview) throw Error("Virtual desktops do not offer previews");
+  const curtain = id.startsWith("curtain-");
+  if (curtain && preview) throw Error("Privacy curtain sessions do not offer previews");
   const { engine, sources, allowInput, allowClipboard } = await host();
   const s = sources.find((s) => s.id === id);
   if (!s) throw Error("Display not shared");
@@ -83,8 +82,8 @@ export async function watch(
     throw Error(
       "Another viewer controls this display. Stop that session first.",
     );
-  if (managed && managedBusy) throw Error("Managed desktop already in use");
-  if (managed) managedBusy = true;
+  if (curtain && curtainBusy) throw Error("Privacy curtain already in use");
+  if (curtain) curtainBusy = true;
   if (control) controllers.add(id);
   count++;
   const lease = randomUUID();
@@ -151,7 +150,7 @@ export async function watch(
         windowsHide: true,
       },
     );
-    if (managed)
+    if (curtain)
       guardianClosed = new Promise((resolve) =>
         child!.once("close", () => resolve()),
       );
@@ -171,9 +170,9 @@ export async function watch(
     let hasClipboard = false;
     let up = false,
       lastProbe = "no response";
-    // Managed startup is sequential: helper readiness (up to 12s), then
+    // Curtain startup is sequential: helper readiness (up to 12s), then
     // native permission checks / ScreenCaptureKit startup, then the listener.
-    const budget = managed ? 45000 : 15000;
+    const budget = curtain ? 45000 : 15000;
     const deadline = Date.now() + budget;
     while (!ended && Date.now() < deadline) {
       try {
@@ -226,7 +225,7 @@ export async function watch(
         if (ended) return;
         if (
           control &&
-          id.startsWith("curtain-") &&
+          curtain &&
           s.env.PASEO_LOCK_AFTER_CONTROL === "1"
         )
           child?.stdin?.write("C");
@@ -266,9 +265,9 @@ export async function watch(
   } finally {
     stop();
     signal.removeEventListener("abort", stop);
-    if (managed) {
+    if (curtain) {
       await guardianClosed;
-      managedBusy = false;
+      curtainBusy = false;
     }
     if (control) controllers.delete(id);
     count--;
