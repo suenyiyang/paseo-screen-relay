@@ -26,7 +26,22 @@ if CommandLine.arguments.dropFirst().elementsEqual(["--lock"]) {
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 let args = Array(CommandLine.arguments.dropFirst())
-guard args.count == 2, unlocked() else { fail("Unlock the signed-in Mac session locally before connecting") }
+guard args.count == 2 else { fail("Invalid curtain arguments") }
+func requestDisplayWake() throws {
+    let wake = Process()
+    wake.executableURL = URL(fileURLWithPath: "/usr/bin/caffeinate")
+    wake.arguments = ["-u", "-t", "5"]
+    try wake.run()
+}
+if !unlocked() {
+    // Only wake an uncurtained display if macOS positively identifies it as locked.
+    guard let session = CGSessionCopyCurrentDictionary() as? [String: Any],
+          session["CGSSessionScreenIsLocked"] as? Bool == true else {
+        fail("No active console session. Sign in on the Mac before connecting.")
+    }
+    do { try requestDisplayWake() } catch { fail("Cannot request display wake on the locked Mac: \(error)") }
+    fail("Mac 已锁屏，已请求点亮屏幕。请通过 macOS 认证解锁后重连；此插件不能操作登录界面。")
+}
 if ProcessInfo.processInfo.environment["PASEO_LOCK_AFTER_CONTROL"] == "1" && !AXIsProcessTrusted() {
     fail("Grant Accessibility to the curtain helper before using automatic Lock Screen")
 }
@@ -71,6 +86,7 @@ let monitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { e in
     if e.keyCode == 53 && e.modifierFlags.contains([.control, .option]) { fail("Curtain dismissed locally") }
 }
 var announced = false
+var wakeDeadline: Date?
 Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { _ in
     guard unlocked(), CGDisplayIsActive(target) != 0, windows.allSatisfy({ $0.isVisible }) else { fail("Curtain lost or session locked") }
     if !announced {
@@ -78,7 +94,15 @@ Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { _ in
         let ids = Set(list.compactMap { ($0[kCGWindowNumber as String] as? NSNumber)?.intValue })
         guard windows.allSatisfy({ ids.contains($0.windowNumber) }) else { return }
         // Display-only wake request; never store a password or synthesize login input.
-        let wake = Process(); wake.executableURL = URL(fileURLWithPath: "/usr/bin/caffeinate"); wake.arguments = ["-u", "-t", "2"]; try? wake.run()
+        if wakeDeadline == nil {
+            do { try requestDisplayWake() } catch { fail("Cannot request display wake: \(error)") }
+            wakeDeadline = Date().addingTimeInterval(5)
+            return
+        }
+        if CGDisplayIsAsleep(target) != 0 {
+            if let deadline = wakeDeadline, Date() >= deadline { fail("Target display is still asleep. Open the lid or activate that display before reconnecting.") }
+            return
+        }
         print(target); fflush(stdout); announced = true
     }
 }
