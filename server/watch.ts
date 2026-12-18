@@ -127,7 +127,7 @@ export async function watch(
         file,
       ],
       {
-        env: s.env,
+        env: control ? s.env : { ...s.env, PASEO_LOCK_AFTER_CONTROL: "0" },
         cwd: dirname(engine),
         stdio: ["pipe", "ignore", "pipe"],
         windowsHide: true,
@@ -137,6 +137,7 @@ export async function watch(
       guardianClosed = new Promise((resolve) =>
         child!.once("close", () => resolve()),
       );
+    child.stdin?.on("error", () => stop());
     child.stderr?.on("data", (b) => {
       reason = (reason + String(b)).slice(-360);
     });
@@ -196,6 +197,13 @@ export async function watch(
       bytes = 0;
     await new Promise<void>((resolve, reject) => {
       socket.onopen = () => {
+        if (ended) return;
+        if (
+          control &&
+          id.startsWith("curtain-") &&
+          s.env.PASEO_LOCK_AFTER_CONTROL === "1"
+        )
+          child?.stdin?.write("C");
         peers.set(lease, { ws: socket, control });
         chain = push({ lease }).catch(reject);
       };

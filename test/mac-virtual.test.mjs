@@ -35,8 +35,28 @@ test("even a direct virtual preview request is refused before provisioning", asy
   );
 });
 
+test("curtains require local opt-in and default to lock after control only", () => {
+  for (const key of ["windowsCurtain", "macCurtain"]) {
+    assert.equal(configSchema.parse({})[key], undefined);
+    const policy = configSchema.parse({ [key]: {} });
+    assert.equal(policy[key].lockAfterControl, true);
+    assert.equal(policy.allowInput, false);
+    assert.equal(
+      configSchema.parse({ [key]: { lockAfterControl: false } })[key]
+        .lockAfterControl,
+      false,
+    );
+  }
+});
+
 for (const curtain of [false, true])
-  for (const scenario of ["invalid", "missing", "owner lost", "disconnect"]) {
+  for (const scenario of [
+    "invalid",
+    "missing",
+    "owner lost",
+    "disconnect",
+    ...(curtain ? ["control disconnect", "lock failed"] : []),
+  ]) {
     test(
       `guardian (${curtain ? "curtain" : "virtual"}): ${scenario}`,
       { skip: process.platform === "win32", timeout: 10000 },
@@ -54,7 +74,7 @@ for (const curtain of [false, true])
         if (scenario !== "missing")
           await script(
             curtain ? "mac-curtain" : "mac-virtual-display",
-            `require('node:fs').writeFileSync('owner',String(process.pid)); console.log(${scenario === "invalid" ? "'0'" : "'4294967000'"}); process.stdin.resume();`,
+            `if(process.argv[2]==='--lock'){ const fs=require('node:fs'); process.kill(Number(fs.readFileSync('owner')),0); try {process.kill(JSON.parse(fs.readFileSync('started'))[0],0);process.exit(3)} catch {} fs.writeFileSync('locked','yes');process.exit(${scenario === "lock failed" ? 1 : 0}) }require('node:fs').writeFileSync('owner',String(process.pid)); console.log(${scenario === "invalid" ? "'0'" : "'4294967000'"}); process.stdin.resume();`,
           );
         await script(
           curtain ? "mac-curtain-engine" : "engine",
@@ -97,9 +117,33 @@ for (const curtain of [false, true])
           "4294967000",
         ]);
         const owner = Number(await readFile(join(dir, "owner"), "utf8"));
-        if (scenario === "disconnect") guardian.stdin.end();
+        if (scenario === "control disconnect" || scenario === "lock failed")
+          guardian.stdin.end("C");
+        else if (scenario === "disconnect") guardian.stdin.end();
         else process.kill(owner, "SIGTERM");
-        assert.equal((await exited)[0], scenario === "disconnect" ? 0 : 1);
+        if (scenario === "lock failed") {
+          for (let i = 0; i < 150; i++) {
+            if (
+              await access(join(dir, "locked")).then(
+                () => true,
+                () => false,
+              )
+            )
+              break;
+            await delay(20);
+          }
+          assert.equal(await readFile(join(dir, "locked"), "utf8"), "yes");
+          process.kill(owner, 0); // Curtain remains until local intervention.
+          process.kill(owner, "SIGTERM");
+        }
+        assert.equal(
+          (await exited)[0],
+          scenario.endsWith("disconnect") ? 0 : 1,
+        );
+        if (scenario === "control disconnect" || scenario === "lock failed")
+          assert.equal(await readFile(join(dir, "locked"), "utf8"), "yes");
+        else
+          await assert.rejects(access(join(dir, "locked")), { code: "ENOENT" });
         assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
         assert.throws(() => process.kill(owner, 0), { code: "ESRCH" });
       },
