@@ -11,10 +11,20 @@ export async function host() {
   }
   const c = configSchema.parse(data);
   const win = process.platform === "win32";
-  const curtain = process.platform === "darwin" && c.macCurtain;
-  const candidates = curtain
-    ? [join(assets, "mac-curtain-engine")]
-    : engineCandidates(c.engine);
+  const curtain = win
+    ? c.windowsCurtain
+    : process.platform === "darwin" && c.macCurtain;
+  if (win && curtain) {
+    await access(join(assets, "windows-curtain.exe")).catch(() => {
+      throw Error(
+        "Build the privacy curtain locally: node scripts/build-windows-curtain.mjs",
+      );
+    });
+  }
+  const candidates =
+    curtain && !win
+      ? [join(assets, "mac-curtain-engine")]
+      : engineCandidates(c.engine);
   let engine = "";
   for (const p of candidates) {
     try {
@@ -25,7 +35,7 @@ export async function host() {
   }
   if (!engine)
     throw Error(
-      curtain
+      curtain && !win
         ? "Build the privacy curtain locally: node scripts/build-mac-curtain.mjs"
         : "Screen Relay native engine missing. Run the host setup wizard on the capture machine.",
     );
@@ -59,6 +69,9 @@ export async function host() {
             env: curtain
               ? {
                   ...process.env,
+                  PASEO_LOCK_AFTER_CONTROL: curtain.lockAfterControl
+                    ? "1"
+                    : "0",
                   PASEO_CURTAIN_PRESET: curtain.preset,
                   PASEO_CURTAIN_IMAGE: curtain.image || "",
                 }
@@ -78,5 +91,5 @@ export async function host() {
       env: process.env,
       extra: ["--paseo-virtual"],
     });
-  return { engine, sources, allowInput: c.allowInput };
+  return { engine, sources, allowInput: c.allowInput, allowClipboard: c.allowClipboard };
 }

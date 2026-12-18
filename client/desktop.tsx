@@ -1,10 +1,22 @@
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { useQuery } from "@tanstack/react-query";
-import { type PluginScreenProps, useRpc } from "@getpaseo/plugin/client";
-import { Icon, ScrollView } from "@getpaseo/plugin/client/ui";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import {
+  type PluginScreenProps,
+  useHosts,
+  useRpc,
+  useSettings,
+} from "@getpaseo/plugin/client";
+import { hostVisibility, viewerDevice } from "./local-host";
+import { Icon, ScrollView, SettingsSwitch } from "@getpaseo/plugin/client/ui";
 import type { RpcOutput } from "@getpaseo/plugin";
-import { catalog, wake, wakeInfo } from "../shared/desktop";
+import {
+  catalog,
+  wake,
+  wakeInfo,
+  getPolicy,
+  setPolicy,
+} from "../shared/desktop";
 import { Viewer } from "./viewer";
 
 const blue = "#205EA6";
@@ -69,6 +81,127 @@ function Button({
         </Text>
       )}
     </Pressable>
+  );
+}
+
+function HostSettings({
+  host,
+  colors,
+  onSaved,
+}: {
+  host: PluginScreenProps["host"];
+  colors: Colors;
+  onSaved: () => void;
+}) {
+  const read = useRpc(getPolicy),
+    write = useRpc(setPolicy);
+  const query = useQuery({
+    queryKey: [getPolicy.name, host.id],
+    queryFn: () => read({}),
+    retry: false,
+  });
+  type Flags = Pick<
+    RpcOutput<typeof getPolicy>,
+    "allowInput" | "allowClipboard"
+  >;
+  const [edit, setEdit] = useState<{ expected: Flags; next: Flags } | null>(
+    null,
+  );
+  const mutation = useMutation({
+    mutationFn: write,
+    onSuccess: async () => {
+      setEdit(null);
+      onSaved();
+      await query.refetch();
+    },
+  });
+  const current = query.data,
+    shown = edit?.next ?? current;
+  const busy = mutation.isPending || query.isFetching;
+  const refresh = () => {
+    setEdit(null);
+    mutation.reset();
+    void query.refetch();
+  };
+  return (
+    <View style={[styles.notice, { backgroundColor: colors.surface1 }]}>
+      <Text style={[styles.name, { color: colors.foreground }]}>
+        {host.label} · 主机权限
+      </Text>
+      <Text style={{ color: colors.foregroundMuted }}>
+        保存后对新连接生效；已有会话请断开重连。剪贴板仅在允许控制时可用。
+      </Text>
+      {query.error && (
+        <Text selectable style={{ color: colors.statusDanger }}>
+          {query.error.message}
+        </Text>
+      )}
+      {query.isPending && (
+        <Text style={{ color: colors.foregroundMuted }}>正在读取主机配置…</Text>
+      )}
+      {current && shown && (
+        <>
+          {(
+            [
+              ["allowInput", "允许键鼠控制"],
+              ["allowClipboard", "允许共享文本剪贴板"],
+            ] as const
+          ).map(([key, label]) => (
+            <SettingsSwitch
+              key={key}
+              label={label}
+              value={shown[key]}
+              disabled={!current.editable || busy || !!query.error}
+              onValueChange={(value) => {
+                mutation.reset();
+                const flags = {
+                  allowInput: current.allowInput,
+                  allowClipboard: current.allowClipboard,
+                };
+                setEdit((prev) => ({
+                  expected: prev?.expected ?? flags,
+                  next: { ...(prev?.next ?? flags), [key]: value },
+                }));
+              }}
+            />
+          ))}
+          {!current.editable && (
+            <Text selectable style={{ color: colors.foregroundMuted }}>
+              仅可查看。首次授权此 daemon
+              的所有已连接客户端管理这两项权限，请在采集主机的插件目录运行 node
+              scripts/setup-host.mjs --allow-ui-settings，然后重新读取。
+            </Text>
+          )}
+        </>
+      )}
+      {mutation.error && (
+        <Text selectable style={{ color: colors.statusDanger }}>
+          {mutation.error.message}
+        </Text>
+      )}
+      {mutation.isSuccess && (
+        <Text style={{ color: colors.foreground }}>已保存到主机配置文件。</Text>
+      )}
+      <View style={styles.tools}>
+        {current?.editable && (
+          <Button
+            colors={colors}
+            primary
+            disabled={busy || !edit || !!query.error}
+            label={mutation.isPending ? "保存中…" : "保存权限"}
+            onPress={() => {
+              if (edit) mutation.mutate(edit);
+            }}
+          />
+        )}
+        <Button
+          colors={colors}
+          disabled={busy}
+          label="重新读取"
+          onPress={refresh}
+        />
+      </View>
+    </View>
   );
 }
 
@@ -138,7 +271,96 @@ function Preview({ source, colors }: { source: Display; colors: Colors }) {
 }
 
 export function Desktop(props: PluginScreenProps) {
-  return <Directory key={props.host.id} {...props} />;
+  // Native phones aren't capture hosts. A narrow desktop window is still a desktop.
+  return props.layout.platform === "web" ? (
+    <DesktopHostGate key={props.host.id} {...props} />
+  ) : (
+    <Directory key={props.host.id} {...props} />
+  );
+}
+
+function DesktopHostGate(props: PluginScreenProps) {
+  const {
+    host,
+    theme: { colors },
+  } = props;
+  const hosts = useHosts();
+  const settings = useSettings(viewerDevice);
+  const [editing, setEditing] = useState(false);
+  const message = (text: string) => (
+    <Text style={{ color: colors.foreground }}>{text}</Text>
+  );
+  if (settings.status !== "ready") {
+    return (
+      <View style={styles.notice}>
+        {message(
+          settings.status === "loading" ? "正在读取本机设置…" : settings.error,
+        )}
+        {settings.status !== "loading" && (
+          <Button
+            colors={colors}
+            label="重试"
+            onPress={() => void settings.reload()}
+          />
+        )}
+        {settings.status === "invalid" && (
+          <Button
+            colors={colors}
+            label="重设本机选择"
+            onPress={() => void settings.reset()}
+          />
+        )}
+      </View>
+    );
+  }
+  const visibility = hostVisibility(host.id, settings.values.localHostId);
+  if (editing || visibility === "choose") {
+    const choose = async (id: string | null) => {
+      if (await settings.save({ localHostId: id }, settings.revision))
+        setEditing(false);
+    };
+    return (
+      <ScrollView contentContainerStyle={styles.notice}>
+        {message("你正在使用哪台设备？所选主机将从本设备的远程桌面中排除。")}
+        {hosts.map((h) => (
+          <Button
+            key={h.serverId}
+            colors={colors}
+            label={h.label}
+            disabled={settings.saving}
+            onPress={() => void choose(h.serverId)}
+          />
+        ))}
+        <Button
+          colors={colors}
+          label="本设备不在列表中"
+          disabled={settings.saving}
+          onPress={() => void choose(null)}
+        />
+        {settings.saveError && message(settings.saveError)}
+      </ScrollView>
+    );
+  }
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.surface0 }}>
+      <View style={styles.tools}>
+        <Button
+          colors={colors}
+          label="更改本机选择"
+          onPress={() => setEditing(true)}
+        />
+      </View>
+      {visibility === "local" ? (
+        <View style={styles.notice}>
+          {message(
+            `${host.label} 是本机，不提供预览、查看或控制。请在主机选择器中切换到其他主机。`,
+          )}
+        </View>
+      ) : (
+        <Directory {...props} />
+      )}
+    </View>
+  );
 }
 function Directory({ host, theme: { colors }, layout }: PluginScreenProps) {
   const rpc = useRpc(catalog);
@@ -155,6 +377,7 @@ function Directory({ host, theme: { colors }, layout }: PluginScreenProps) {
     queryFn: () => rpc({}),
     retry: false,
   });
+  const [settingsOpen, showSettings] = useState(false);
   const [mode, setMode] = useState<Mode>("list");
   const [collapsed, collapse] = useState(false);
   const [hiddenPreviews, setHiddenPreviews] = useState<Set<string>>(
@@ -276,6 +499,13 @@ function Directory({ host, theme: { colors }, layout }: PluginScreenProps) {
                   ))}
                 </View>
                 <Button
+                  label="主机设置"
+                  icon="Settings"
+                  iconOnly
+                  colors={colors}
+                  onPress={() => showSettings(!settingsOpen)}
+                />
+                <Button
                   label={query.isFetching ? "刷新中…" : "刷新"}
                   icon="RefreshCw"
                   colors={colors}
@@ -284,6 +514,13 @@ function Directory({ host, theme: { colors }, layout }: PluginScreenProps) {
                 />
               </View>
             </View>
+            {settingsOpen && (
+              <HostSettings
+                host={host}
+                colors={colors}
+                onSaved={() => void query.refetch()}
+              />
+            )}
             {peer.data && (
               <View style={styles.tools}>
                 <Button

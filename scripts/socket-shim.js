@@ -1,6 +1,47 @@
 // Lexical substitutions only inside the upstream viewer bundle. No real network APIs.
 const location = new URL("http://127.0.0.1/#scope=watch&transport=ws");
-const fetch = async () => ({ ok: false, status: 403 });
+let onClipboardCapability;
+let requestId = 0;
+const pending = new Map();
+const denied = { ok: false, status: 403 };
+function clipboardRequest(op, text) {
+  if (
+    !active?.clipboard ||
+    pending.size >= 8 ||
+    (text !== undefined && text.length > 256 * 1024)
+  )
+    return Promise.reject(Error("Clipboard unavailable"));
+  const id = ++requestId;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => finish(false), 7000);
+    function finish(ok, result) {
+      clearTimeout(timer);
+      pending.delete(id);
+      if (ok) resolve(result);
+      else reject(Error("Clipboard unavailable"));
+    }
+    pending.set(id, finish);
+    tell({ clipboardOp: op, id, ...(text === undefined ? {} : { text }) });
+  });
+}
+const fetch = async (path, options) => {
+  if (path !== "/clipboard") return denied;
+  const write = options?.method === "POST";
+  if (write && typeof options.body !== "string") return denied;
+  const text = await clipboardRequest(
+    write ? "write" : "read",
+    write ? options.body : undefined,
+  );
+  return { ok: true, json: async () => ({ text }) };
+};
+// HtmlFrame's opaque origin cannot reliably write the OS clipboard. Route
+// writes through Paseo; ordinary paste events still provide local text.
+const { clipboard: deviceClipboard } = window.navigator;
+const viewerClipboard = {
+  writeText: (text) => clipboardRequest("copy", text),
+  readText: () =>
+    deviceClipboard?.readText?.() ?? Promise.reject(Error("Paste manually")),
+};
 let active;
 const tell = (value) => parent.postMessage(value, "*");
 class WebSocket {
@@ -29,6 +70,8 @@ class WebSocket {
   close() {
     this.readyState = 3;
     if (active === this) {
+      for (const finish of pending.values()) finish(false);
+      onClipboardCapability?.(false);
       active = null;
       tell("disconnect");
     }
@@ -37,9 +80,14 @@ class WebSocket {
 window.addEventListener("message", (e) => {
   if (e.source !== parent || !active) return;
   const m = e.data;
-  if (m === "open") {
+  if (m === "open" || m?.open === true) {
+    active.clipboard =
+      location.hash.includes("scope=control") && m.clipboard === true;
+    onClipboardCapability?.(active.clipboard);
     active.readyState = 1;
     active.onopen?.({});
+  } else if (m && typeof m.clipboardReply === "number") {
+    pending.get(m.clipboardReply)?.(m.ok === true, m.text);
   } else if (m && typeof m.bytes === "string") {
     const s = atob(m.bytes),
       a = new Uint8Array(s.length);

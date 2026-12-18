@@ -9,6 +9,11 @@ export const configFile = join(
   "paseo-remote-desktop",
   "config.json",
 );
+const curtainSchema = z.object({
+  preset: z.enum(["night", "ocean", "black"]).default("night"),
+  image: z.string().refine(isAbsolute).optional(),
+  lockAfterControl: z.boolean().default(true),
+});
 export const configSchema = z.object({
   sessions: z
     .array(
@@ -19,19 +24,17 @@ export const configSchema = z.object({
     )
     .max(16)
     .default([]),
+  allowUiSettings: z.boolean().default(false),
   allowInput: z.boolean().default(false),
+  allowClipboard: z.boolean().default(false),
   wakeTarget: z
     .object({
       label: z.string().min(1).max(80),
       mac: z.string().regex(/^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$/i),
     })
     .optional(),
-  macCurtain: z
-    .object({
-      preset: z.enum(["night", "ocean", "black"]).default("night"),
-      image: z.string().refine(isAbsolute).optional(),
-    })
-    .optional(),
+  macCurtain: curtainSchema.optional(),
+  windowsCurtain: curtainSchema.optional(),
   macVirtualDisplay: z.boolean().default(false),
   shareDesktop: z.boolean().default(false),
   outputs: z.array(z.string().min(1).max(100)).max(16).default([]),

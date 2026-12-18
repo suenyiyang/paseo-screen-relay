@@ -11,10 +11,25 @@ func unlocked() -> Bool {
           s["kCGSSessionOnConsoleKey"] as? Bool == true else { return false }
     return s["CGSSessionScreenIsLocked"] as? Bool != true
 }
+// Use the system Lock Screen shortcut; never send authentication data. Confirm the
+// session state rather than assuming that posting the shortcut succeeded.
+if CommandLine.arguments.dropFirst().elementsEqual(["--lock"]) {
+    if !unlocked() { exit(0) }
+    guard AXIsProcessTrusted(), let source = CGEventSource(stateID: .hidSystemState) else { fail("Grant Accessibility to the curtain helper for lock on disconnect") }
+    for down in [true, false] {
+        guard let e = CGEvent(keyboardEventSource: source, virtualKey: 12, keyDown: down) else { fail("Cannot request Lock Screen") }
+        e.flags = [.maskControl, .maskCommand]; e.post(tap: .cghidEventTap)
+    }
+    for _ in 0..<50 { usleep(100000); if !unlocked() { exit(0) } }
+    fail("macOS did not confirm Lock Screen")
+}
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 let args = Array(CommandLine.arguments.dropFirst())
 guard args.count == 2, unlocked() else { fail("Unlock the signed-in Mac session locally before connecting") }
+if ProcessInfo.processInfo.environment["PASEO_LOCK_AFTER_CONTROL"] == "1" && !AXIsProcessTrusted() {
+    fail("Grant Accessibility to the curtain helper before using automatic Lock Screen")
+}
 var image: NSImage?
 if !args[1].isEmpty {
     guard let loaded = NSImage(contentsOfFile: args[1]), loaded.isValid else { fail("Cannot load local curtain image") }

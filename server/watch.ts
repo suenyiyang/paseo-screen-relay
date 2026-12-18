@@ -6,7 +6,21 @@ import { join, dirname } from "node:path";
 import { randomUUID, randomBytes } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { host, assets } from "./host.ts";
-const peers = new Map<string, { ws: WebSocket; control: boolean }>();
+import { engineClipboard } from "./clipboard.ts";
+const peers = new Map<
+  string,
+  {
+    ws: WebSocket;
+    control: boolean;
+    clipboard?: (text?: string) => Promise<string>;
+  }
+>();
+export async function accessClipboard(lease: string, text?: string) {
+  const peer = peers.get(lease);
+  if (!peer?.control || !peer.clipboard || peer.ws.readyState !== 1)
+    throw Error("Clipboard requires an active clipboard-enabled control lease");
+  return peer.clipboard(text);
+}
 const controllers = new Set<string>();
 let count = 0;
 let managedBusy = false;
@@ -44,7 +58,9 @@ async function port() {
 export async function watch(
   id: string,
   signal: AbortSignal,
-  push: (v: Uint8Array | { lease: string }) => Promise<void>,
+  push: (
+    v: Uint8Array | { lease: string; clipboard?: boolean },
+  ) => Promise<void>,
   control = false,
   preview = false,
 ) {
@@ -52,7 +68,7 @@ export async function watch(
   const virtual = id === "mac-virtual";
   const managed = virtual || id.startsWith("curtain-");
   if (managed && preview) throw Error("Virtual desktops do not offer previews");
-  const { engine, sources, allowInput } = await host();
+  const { engine, sources, allowInput, allowClipboard } = await host();
   const s = sources.find((s) => s.id === id);
   if (!s) throw Error("Display not shared");
   // Background previews must not occupy the last interactive slot. Wait for
@@ -78,8 +94,10 @@ export async function watch(
   let guardianClosed: Promise<void> | undefined;
   let ended = false,
     reason = "";
+  const clipboardLife = new AbortController();
   const stop = () => {
     ended = true;
+    clipboardLife.abort();
     peers.delete(lease);
     if (ws && ws.readyState < 2) ws.close();
     child?.stdin?.end();
@@ -127,7 +145,7 @@ export async function watch(
         file,
       ],
       {
-        env: s.env,
+        env: control ? s.env : { ...s.env, PASEO_LOCK_AFTER_CONTROL: "0" },
         cwd: dirname(engine),
         stdio: ["pipe", "ignore", "pipe"],
         windowsHide: true,
@@ -137,6 +155,7 @@ export async function watch(
       guardianClosed = new Promise((resolve) =>
         child!.once("close", () => resolve()),
       );
+    child.stdin?.on("error", () => stop());
     child.stderr?.on("data", (b) => {
       reason = (reason + String(b)).slice(-360);
     });
@@ -149,6 +168,7 @@ export async function watch(
       if (!reason.trim()) reason = `Guardian exited (${sig || `code ${code}`})`;
       stop();
     });
+    let hasClipboard = false;
     let up = false,
       lastProbe = "no response";
     // Managed startup is sequential: helper readiness (up to 12s), then
@@ -166,6 +186,7 @@ export async function watch(
         });
         lastProbe = `HTTP ${r.status}`;
         if (r.ok) {
+          hasClipboard = control && allowClipboard && (await r.json()).clipboard === true;
           up = true;
           break;
         }
@@ -187,7 +208,13 @@ export async function watch(
       throw Error("Screen Relay did not start: " + detail);
     }
     const socket = new WebSocket(
-      "ws://" + url + (control ? "/stream" : "/stream?view=1"),
+      "ws://" +
+        url +
+        (hasClipboard
+          ? "/stream?clipboard=1"
+          : control
+            ? "/stream"
+            : "/stream?view=1"),
       ["nsl1", "bearer." + token],
     );
     ws = socket;
@@ -196,8 +223,21 @@ export async function watch(
       bytes = 0;
     await new Promise<void>((resolve, reject) => {
       socket.onopen = () => {
-        peers.set(lease, { ws: socket, control });
-        chain = push({ lease }).catch(reject);
+        if (ended) return;
+        if (
+          control &&
+          id.startsWith("curtain-") &&
+          s.env.PASEO_LOCK_AFTER_CONTROL === "1"
+        )
+          child?.stdin?.write("C");
+        peers.set(lease, {
+          ws: socket,
+          control,
+          clipboard: hasClipboard
+            ? (text) => engineClipboard(url, token, clipboardLife.signal, text)
+            : undefined,
+        });
+        chain = push({ lease, clipboard: hasClipboard }).catch(reject);
       };
       socket.onmessage = (e) => {
         const data = new Uint8Array(e.data as ArrayBuffer);

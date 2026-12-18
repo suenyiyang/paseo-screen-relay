@@ -12,6 +12,20 @@ export const catalog = defineRpc({
     }),
   ),
 });
+const flags = z
+  .object({ allowInput: z.boolean(), allowClipboard: z.boolean() })
+  .strict();
+const policy = flags.extend({ editable: z.boolean() });
+export const getPolicy = defineRpc({
+  name: "relay.get-policy",
+  input: z.object({}),
+  output: policy,
+});
+export const setPolicy = defineRpc({
+  name: "relay.set-policy",
+  input: z.object({ expected: flags, next: flags }).strict(),
+  output: policy,
+});
 // No caller-supplied network destination or payload. Configure on an awake LAN peer.
 export const wakeInfo = defineRpc({
   name: "relay.wake-info",
@@ -32,8 +46,20 @@ export const stream = defineSubscription({
   }),
   event: z.union([
     z.instanceof(Uint8Array),
-    z.object({ lease: z.string().uuid() }),
+    z.object({ lease: z.string().uuid(), clipboard: z.boolean().optional() }),
   ]),
+});
+// Screen Relay's text-only clipboard limit (also enforced in UTF-8 bytes on the host).
+export const clipboard = defineRpc({
+  name: "relay.clipboard",
+  input: z.object({
+    lease: z.string().uuid(),
+    text: z
+      .string()
+      .max(256 * 1024)
+      .optional(),
+  }),
+  output: z.string().max(256 * 1024),
 });
 const packet = z.array(z.number().int().min(0).max(255)).min(20).max(36);
 export const batch = defineRpc({

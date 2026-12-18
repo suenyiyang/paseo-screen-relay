@@ -1,15 +1,9 @@
 // Local host setup, interactive by default. Never called from a build, activation hook or RPC.
 import { spawnSync } from "node:child_process";
-import {
-  access,
-  mkdir,
-  readFile,
-  rename,
-  rm,
-  writeFile,
-} from "node:fs/promises";
+import { access } from "node:fs/promises";
+import { readConfig, save } from "../server/config-file.ts";
+export { save } from "../server/config-file.ts";
 import { constants, existsSync, realpathSync } from "node:fs";
-import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
@@ -65,36 +59,6 @@ export function plan(config, platform, env, home) {
   };
 }
 
-async function readConfig(file) {
-  try {
-    return await readFile(file, "utf8");
-  } catch (e) {
-    if (e.code !== "ENOENT") throw e;
-    return null;
-  }
-}
-export async function save(file, before, next) {
-  configSchema.parse(next);
-  if ((await readConfig(file)) !== before)
-    throw Error("Configuration changed during setup. Rerun to review it.");
-  if (
-    before !== null &&
-    JSON.stringify(JSON.parse(before)) === JSON.stringify(next)
-  )
-    return;
-  await mkdir(dirname(file), { recursive: true, mode: 0o700 });
-  const tmp = `${file}.${randomUUID()}.tmp`;
-  try {
-    await writeFile(tmp, JSON.stringify(next, null, 2) + "\n", {
-      flag: "wx",
-      mode: 0o600,
-    });
-    await rename(tmp, file);
-  } finally {
-    await rm(tmp, { force: true });
-  }
-}
-
 async function confirm(message) {
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   try {
@@ -134,12 +98,30 @@ export async function checkX11(env) {
 async function main() {
   const args = process.argv.slice(2);
   const nonInteractive = args.length === 1 && args[0] === "--non-interactive";
-  if (args.length && !nonInteractive)
-    throw Error("Usage: node scripts/setup-host.mjs [--non-interactive]");
+  const settingsAccess =
+    args.length === 1 &&
+    ["--allow-ui-settings", "--deny-ui-settings"].includes(args[0]);
+  if (args.length && !nonInteractive && !settingsAccess)
+    throw Error(
+      "Usage: node scripts/setup-host.mjs [--non-interactive | --allow-ui-settings | --deny-ui-settings]",
+    );
   if (process.getuid?.() === 0)
     throw Error(
       "Run directly in the signed-in desktop user’s terminal, as the Paseo daemon user, without sudo.",
     );
+  if (settingsAccess) {
+    const before = await readConfig(configFile);
+    const config = JSON.parse(before ?? "{}");
+    configSchema.parse(config);
+    config.allowUiSettings = args[0] === "--allow-ui-settings";
+    await save(configFile, before, config);
+    console.log(
+      config.allowUiSettings
+        ? "Trusted clients of this daemon may now edit input and clipboard permissions."
+        : "UI permission editing disabled.",
+    );
+    return;
+  }
   if (!nonInteractive && (!process.stdin.isTTY || !process.stdout.isTTY))
     throw Error(
       "Run in the desktop user’s terminal, or pass --non-interactive to authorize installation if needed and sharing under the current host policy.",
